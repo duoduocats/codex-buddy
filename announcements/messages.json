@@ -905,6 +905,24 @@
         "en": "ChatGPT Business teams"
       },
       "sourceURL": "https://x.com/thsottiaux/status/2125299248782778588"
+    },
+    {
+      "id": "tibo-global-reset-2026-12-01",
+      "revision": 1,
+      "type": "message",
+      "status": "scheduled",
+      "publishedAt": "2026-12-01T06:13:00Z",
+      "expiresAt": "2026-12-02T06:13:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "全球额度重置计划",
+        "en": "Global quota reset planned"
+      },
+      "body": {
+        "zh": "Tibo 预计在北京时间 12 月 2 日上午 8 点左右进行全球额度重置（美西时间 12 月 1 日下午 4 点左右）。具体覆盖套餐尚未公布。",
+        "en": "Tibo expects a global quota reset around 4 p.m. Pacific time on December 1 (around 8 a.m. Beijing time on December 2). Eligible plans have yet to be announced."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2127647342405054646"
     }
   ]
 }
