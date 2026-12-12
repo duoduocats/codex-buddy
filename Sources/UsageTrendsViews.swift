@@ -45,7 +45,6 @@ private struct UsageTrendCellAnchors: PreferenceKey {
     @ObservedObject var state: UsageTrendsPresentation
     @State private var interaction = UsageTrendInteraction()
     private let framesChanged: (([String:CGRect]) -> Void)?
-    @Environment(\.colorScheme) private var scheme
     init(state: UsageTrendsPresentation,interaction: UsageTrendInteraction? = nil,framesChanged: (([String:CGRect]) -> Void)? = nil) {
         self.state=state;self.framesChanged=framesChanged
         _interaction=State(initialValue:interaction ?? UsageTrendInteraction())
@@ -53,8 +52,8 @@ private struct UsageTrendCellAnchors: PreferenceKey {
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
-                VStack(alignment:.leading,spacing:0) {
-                    summary.padding(.horizontal,-5)
+                VStack(alignment:.leading,spacing:BuddyLayout.sectionGap) {
+                    summary
                     if let error=state.error {
                         HStack(spacing:10) {
                             Image(systemName:"exclamationmark.circle").accessibilityHidden(true)
@@ -64,52 +63,66 @@ private struct UsageTrendCellAnchors: PreferenceKey {
                         }.font(.system(size:12)).foregroundStyle(.secondary).padding(.top,16)
                     }
                     if state.statistics?.daily != nil {
-                        UsageTrendCalendar(state:state,interaction:interaction,width:max(1,geometry.size.width-58))
-                            .padding(.top,46)
-                        Divider().padding(.top,40)
-                        UsageTrendFullChart(state:state,interaction:interaction,plotHeight:chartHeight(in:geometry.size)).padding(.top,38)
+                        UsageTrendCalendar(state:state,interaction:interaction,width:gridWidth(geometry.size))
+                            .padding(20).buddySurface()
+                        UsageTrendFullChart(state:state,interaction:interaction,plotHeight:chartHeight(in:geometry.size))
+                            .padding(20).buddySurface()
                     } else {
-                        emptyState.frame(maxWidth:.infinity,minHeight:320).padding(.top,46)
+                        emptyState.frame(maxWidth:.infinity,minHeight:320).buddySurface()
                     }
-                }.padding(.horizontal,29).padding(.top,16).padding(.bottom,30)
+                }.padding(.horizontal,BuddyLayout.pageInset).padding(.top,4).padding(.bottom,12)
                     .frame(maxWidth:.infinity,alignment:.leading)
             }.overlayPreferenceValue(UsageTrendCellAnchors.self) { anchors in
-                UsageTrendTooltipOverlay(interaction:interaction,map:state.calendarData,anchors:anchors,framesChanged:framesChanged)
+                UsageTrendTooltipOverlay(interaction:interaction,map:state.calendarData,index:state.calendarIndex,anchors:anchors,framesChanged:framesChanged)
             }.onDisappear { interaction.clear() }
                 .onChange(of:state.calendarRevision) { _ in
-                    if let day=interaction.activeDay,!state.calendarData.columns.flatMap(\.cells).contains(where:{ $0.day == day && $0.insideRange }) { interaction.clear() }
+                    if let day=interaction.activeDay, state.calendarIndex[day] == nil { interaction.clear() }
                 }
-        }.background(scheme == .dark ? Color(red:23/255,green:24/255,blue:25/255) : Color(nsColor:.windowBackgroundColor))
+        }.background(BuddyPalette.canvas)
     }
-    private func chartHeight(in size:CGSize) -> CGFloat {
-        let columns=CGFloat(max(1,state.calendarData.columns.count))
-        let cell=max(5,(size.width-58-max(0,columns-1)*4.5)/columns)
-        let gridHeight=cell*7+4.5*6
-        // Existing summary, calendar headings/months, section spacing and insets.
-        let fixedHeight:CGFloat=100+46+34+28+18+14+41+38+34+32+8+46
-        return max(220,size.height-fixedHeight-gridHeight)
+    private func gridWidth(_ size: CGSize) -> CGFloat {
+        max(1, size.width - 2 * (BuddyLayout.pageInset + 20))
     }
+
+    private func chartHeight(in size: CGSize) -> CGFloat {
+        let grid = UsageTrendGridGeometry.fitting(columns: state.calendarData.columns.count, width: gridWidth(size))
+        // Summary, calendar chrome, section insets and chart controls.
+        return max(212, size.height - grid.size.height - 394)
+    }
+
     private var summary: some View {
-        HStack(spacing:0) {
-            metric(L("累计 Token 数", "Lifetime tokens"),value:UsageTrendFormat.tokens(state.statistics?.lifetimeTokens))
-            Divider().frame(height:60)
-            metric(L("Token 使用峰值", "Peak daily tokens"),value:UsageTrendFormat.tokens(state.statistics?.peakDailyTokens))
-            Divider().frame(height:60)
-            metric(L("最长任务用时", "Longest task"),value:UsageTrendFormat.duration(state.statistics?.longestRunningTurnSec))
-            Divider().frame(height:60)
-            metric(L("最长连续天数", "Longest streak"),value:StatisticsFormat.days(state.statistics?.longestStreakDays))
-            Divider().frame(height:60)
-            metric(L("当前连续天数", "Current streak"),value:StatisticsFormat.days(state.statistics?.currentStreakDays))
-        }.frame(height:100)
-            .background(Color.primary.opacity(scheme == .dark ? 0.008 : 0.015),in:RoundedRectangle(cornerRadius:14))
-            .overlay(RoundedRectangle(cornerRadius:14).stroke(Color.primary.opacity(0.11),lineWidth:0.7))
+        HStack(spacing: 0) {
+            metric(L("累计 Token 数", "Lifetime tokens"), value: UsageTrendFormat.tokens(state.statistics?.lifetimeTokens),
+                   symbol: "square.stack.3d.up", prominent: true)
+            metric(L("Token 使用峰值", "Peak daily tokens"), value: UsageTrendFormat.tokens(state.statistics?.peakDailyTokens),
+                   symbol: "chart.bar.fill")
+            Divider().frame(height: 48)
+            metric(L("最长任务用时", "Longest task"), value: UsageTrendFormat.duration(state.statistics?.longestRunningTurnSec),
+                   symbol: "clock")
+            Divider().frame(height: 48)
+            metric(L("最长连续天数", "Longest streak"), value: StatisticsFormat.days(state.statistics?.longestStreakDays),
+                   symbol: "flame")
+            Divider().frame(height: 48)
+            metric(L("当前连续天数", "Current streak"), value: StatisticsFormat.days(state.statistics?.currentStreakDays),
+                   symbol: "calendar")
+        }.frame(height: 100).buddySurface()
     }
-    private func metric(_ label: String,value: String) -> some View {
-        VStack(spacing:8) {
-            Text(value).font(.system(size:30,weight:.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.system(size:15)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.85)
-        }.offset(y:-3).frame(maxWidth:.infinity).padding(.horizontal,8).accessibilityElement(children:.combine)
+
+    private func metric(_ label: String, value: String, symbol: String, prominent: Bool = false) -> some View {
+        VStack(spacing: 9) {
+            Text(value).font(BuddyLayout.number).lineLimit(1).minimumScaleFactor(0.58)
+                .foregroundStyle(prominent ? Color.white : BuddyPalette.ink)
+            Label(label, systemImage: symbol).font(.system(size: 13, weight: .medium))
+                .foregroundStyle(prominent ? Color.white : BuddyPalette.secondary)
+                .lineLimit(1).minimumScaleFactor(0.78)
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(prominent ? BuddyPalette.highlight : .clear,
+                    in: RoundedRectangle(cornerRadius: BuddyLayout.radius, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
+
     private var emptyState: some View {
         VStack(spacing:14) {
             if state.refreshing { ProgressView() }
@@ -123,114 +136,17 @@ private struct UsageTrendCellAnchors: PreferenceKey {
     }
 }
 
-@MainActor private struct UsageTrendRangeMenu: View {
+private struct UsageTrendRangeMenu: View {
     @Binding var selection: UsageTrendRange
-    let calendar: Bool
-    let width: CGFloat
-    let label: String
-    let identifier: String
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var enabled
+
     var body: some View {
-        UsageTrendNativeRangePopup(selection:$selection,calendar:calendar,label:label,identifier:identifier,
-            dark:scheme == .dark,enabled:enabled).frame(width:width,height:32)
-    }
-}
-
-@MainActor private struct UsageTrendNativeRangePopup: NSViewRepresentable {
-    @Binding var selection: UsageTrendRange
-    let calendar: Bool
-    let label: String
-    let identifier: String
-    let dark: Bool
-    let enabled: Bool
-    private var choices: [UsageTrendRange] { calendar ? [.year,.days90,.days30] : [.days30,.days90,.year] }
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-    func sizeThatFits(_ proposal:ProposedViewSize,nsView:UsageTrendNativePopupButton,context:Context) -> CGSize? {
-        CGSize(width:proposal.width ?? nsView.frame.width,height:proposal.height ?? 32)
-    }
-    func makeNSView(context:Context) -> UsageTrendNativePopupButton {
-        let button=UsageTrendNativePopupButton(frame:.zero,pullsDown:false)
-        button.isBordered=false;button.font = .systemFont(ofSize:14);button.focusRingType = .exterior
-        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-        button.cell?.controlSize = .regular
-        button.setContentHuggingPriority(.defaultLow,for:.horizontal)
-        button.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        button.target=context.coordinator;button.action=#selector(Coordinator.choose(_:))
-        return button
-    }
-    func updateNSView(_ button:UsageTrendNativePopupButton,context:Context) {
-        context.coordinator.parent=self
-        let values=choices.map { $0.rawValue },titles=choices.map(title)
-        if button.itemArray.map({ $0.representedObject as? String }) != values.map(Optional.some)
-            || button.itemTitles != titles {
-            let menu=NSMenu();menu.autoenablesItems=false
-            for value in choices {
-                let item=NSMenuItem(title:title(value),action:nil,keyEquivalent:"")
-                item.representedObject=value.rawValue;menu.addItem(item)
-            }
-            button.menu=menu
-        }
-        let index=choices.firstIndex(of:selection) ?? 0
-        if button.indexOfSelectedItem != index { button.selectItem(at:index) }
-        for item in button.itemArray { item.state=(item.representedObject as? String) == selection.rawValue ? .on : .off }
-        button.displayCaption=displayTitle(selection);button.isEnabled=enabled
-        button.appearance=NSAppearance(named:dark ? .darkAqua : .aqua)
-        button.setAccessibilityLabel(label);button.setAccessibilityIdentifier(identifier)
-        button.setAccessibilityValue(title(selection));button.needsDisplay=true
-    }
-    private func displayTitle(_ value:UsageTrendRange) -> String {
-        switch value {
-        case .year: return title(value)
-        case .days90: return L("近90天", "90 days")
-        case .days30: return L("近30天", "30 days")
-        }
-    }
-    private func title(_ value:UsageTrendRange) -> String {
-        switch value {
-        case .year: return calendar ? L("年度", "Year") : L("一年", "One year")
-        case .days90: return calendar ? L("近90天", "90 days") : L("近90天", "Last 90 days")
-        case .days30: return calendar ? L("近30天", "30 days") : L("近30天", "Last 30 days")
-        }
-    }
-    @MainActor final class Coordinator:NSObject {
-        var parent:UsageTrendNativeRangePopup
-        init(_ parent:UsageTrendNativeRangePopup) { self.parent=parent }
-        @objc func choose(_ sender:UsageTrendNativePopupButton) {
-            guard let raw=sender.selectedItem?.representedObject as? String,let value=UsageTrendRange(rawValue:raw) else { return }
-            parent.selection=value;sender.displayCaption=parent.displayTitle(value)
-            sender.setAccessibilityValue(parent.title(value))
-            for item in sender.itemArray { item.state=item === sender.selectedItem ? .on : .off }
-            sender.needsDisplay=true
-        }
-    }
-}
-
-// The native control itself occupies the complete styled rectangle. Its mouse,
-// keyboard and accessibility popup tracking remain AppKit's standard behavior.
-@MainActor private final class UsageTrendNativePopupButton:NSPopUpButton {
-    var displayCaption=""
-    override var intrinsicContentSize:NSSize { NSSize(width:NSView.noIntrinsicMetric,height:32) }
-    override var alignmentRectInsets:NSEdgeInsets { NSEdgeInsets(top:0,left:0,bottom:0,right:0) }
-    override var acceptsFirstResponder:Bool { isEnabled }
-    override var focusRingMaskBounds:NSRect { bounds }
-    override func drawFocusRingMask() { NSBezierPath(roundedRect:bounds,xRadius:8,yRadius:8).fill() }
-    override func draw(_ dirtyRect:NSRect) {
-        let rect=bounds.insetBy(dx:0.35,dy:0.35)
-        let path=NSBezierPath(roundedRect:rect,xRadius:8,yRadius:8)
-        NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.075 : 0.045).setFill();path.fill()
-        NSColor.labelColor.withAlphaComponent(0.11).setStroke();path.lineWidth=0.7;path.stroke()
-        let paragraph=NSMutableParagraphStyle();paragraph.lineBreakMode = .byTruncatingTail
-        let attributes:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:14),
-            .foregroundColor:NSColor.labelColor.withAlphaComponent(isEnabled ? 1 : 0.4),.paragraphStyle:paragraph]
-        let height=(displayCaption as NSString).size(withAttributes:attributes).height
-        (displayCaption as NSString).draw(in:NSRect(x:13,y:(bounds.height-height)/2,
-            width:max(0,bounds.width-42),height:height),withAttributes:attributes)
-        let config=NSImage.SymbolConfiguration(pointSize:11,weight:.medium)
-        let arrow=NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil)?
-            .withSymbolConfiguration(config)?.withSymbolConfiguration(.init(paletteColors:[.secondaryLabelColor]))
-        arrow?.draw(in:NSRect(x:bounds.maxX-21,y:bounds.midY-3.25,width:10,height:6.5),
-            from:.zero,operation:.sourceOver,fraction:isEnabled ? 1 : 0.4,respectFlipped:true,hints:nil)
+        BuddyChoiceMenu(choices: [
+            .init(id: UsageTrendRange.days30.rawValue, title: L("近30天", "Last 30 days"), caption: L("近30天", "30 days")),
+            .init(id: UsageTrendRange.days90.rawValue, title: L("近90天", "Last 90 days"), caption: L("近90天", "90 days")),
+            .init(id: UsageTrendRange.year.rawValue, title: L("一年", "One year"))
+        ], selectedID: selection.rawValue, label: L("曲线范围", "Chart range"), identifier: "usage-trends-range") { id in
+            if let range = UsageTrendRange(rawValue: id) { selection = range }
+        }.frame(width: 108, height: 34)
     }
 }
 
@@ -240,21 +156,15 @@ private struct UsageTrendCellAnchors: PreferenceKey {
     let width: CGFloat
     @Environment(\.colorScheme) private var scheme
     private var map: UsageTrendHeatmap { state.calendarData }
-    private var grid:UsageTrendGridGeometry { .init(columns:map.columns.count,cell:cellSize,gap:gap) }
-    private let gap: CGFloat=4.5
-    private var cellSize: CGFloat {
-        let count=CGFloat(max(1,map.columns.count))
-        let stretched=max(5,(width-CGFloat(max(0,map.columns.count-1))*gap)/count)
-        return state.calendarRange == .year ? stretched : min(24,stretched)
-    }
+    private var grid: UsageTrendGridGeometry { .fitting(columns: map.columns.count, width: width) }
     var body: some View {
-        VStack(alignment:.leading,spacing:28) {
+        VStack(alignment:.leading,spacing:20) {
             HStack(spacing:22) {
-                Text(L("Token 活动", "Token activity")).font(.system(size:22,weight:.semibold)).accessibilityAddTraits(.isHeader)
+                BuddySectionTitle(title:L("Token 活动", "Token activity"), symbol:"square.grid.3x3.fill")
                 Spacer(minLength:12)
                 Text(L("年度", "Year")).font(.system(size:13)).foregroundStyle(.secondary)
             }.frame(height:34)
-            VStack(alignment:.leading,spacing:18) {
+            VStack(alignment:.leading,spacing:12) {
                 UsageTrendCalendarSurface(map:map,geometry:grid,selectedDay:state.selectedDay,interaction:interaction,
                     dark:scheme == .dark,select:state.selectDate)
                     .frame(width:grid.size.width,height:grid.size.height)
@@ -272,8 +182,8 @@ private struct UsageTrendCellAnchors: PreferenceKey {
         (UsageTrendFormat.month(tick.date,year:false) as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:12)]).width+2
     }
     private func monthX(_ tick: UsageTrendMonthTick) -> CGFloat {
-        let gridWidth=CGFloat(map.columns.count)*cellSize+CGFloat(max(0,map.columns.count-1))*gap
-        return min(max(0,CGFloat(tick.column)*(cellSize+gap)),max(0,gridWidth-monthWidth(tick)))
+        let gridWidth = grid.size.width
+        return min(max(0,CGFloat(tick.column)*(grid.cell+grid.gap)),max(0,gridWidth-monthWidth(tick)))
     }
     private var ticks: [UsageTrendMonthTick] {
         var previousRight: CGFloat = -100
@@ -308,29 +218,28 @@ private struct UsageTrendCellAnchors: PreferenceKey {
         return UsageTrendFormat.date(point.date,year:true)
     }
     var body: some View {
-        VStack(alignment:.leading,spacing:32) {
-            HStack(alignment:.firstTextBaseline,spacing:24) {
-                Text(L("用量走势", "Usage trend")).font(.system(size:22,weight:.semibold)).accessibilityAddTraits(.isHeader)
+        VStack(alignment:.leading,spacing:18) {
+            HStack(alignment:.center,spacing:14) {
+                BuddySectionTitle(title:L("用量走势", "Usage trend"),symbol:"chart.xyaxis.line")
                 HStack(spacing:3) {
                     ForEach(UsageTrendGrouping.allCases,id:\.self) {mode in
                         Button {state.grouping=mode} label:{
                             Text(mode == .daily ? L("日", "Day") : mode == .weekly ? L("周", "Week") : L("累计", "Total"))
                                 .font(.system(size:12,weight:.medium)).frame(width:AppLanguage.chinese ? 43 : 50,height:28)
-                                .background(state.grouping == mode ? Color.accentColor.opacity(0.17) : Color.clear,in:RoundedRectangle(cornerRadius:6))
-                                .foregroundStyle(state.grouping == mode ? Color.accentColor : Color.secondary).contentShape(Rectangle())
+                                .background(state.grouping == mode ? BuddyPalette.raised : Color.clear,in:RoundedRectangle(cornerRadius:6))
+                                .foregroundStyle(state.grouping == mode ? BuddyPalette.accent : BuddyPalette.secondary).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityAddTraits(state.grouping == mode ? .isSelected : [])
                             .accessibilityIdentifier("usage-trends-group-"+mode.rawValue)
                     }
-                }.padding(3).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:8))
+                }.padding(3).background(BuddyPalette.inset,in:RoundedRectangle(cornerRadius:9))
                     .accessibilityElement(children:.contain).accessibilityLabel(L("曲线统计方式", "Chart aggregation"))
                 Spacer(minLength:8)
-                UsageTrendRangeMenu(selection:$state.range,calendar:false,width:107,
-                    label:L("曲线范围", "Chart range"),identifier:"usage-trends-range")
+                UsageTrendRangeMenu(selection:$state.range)
                 Divider().frame(height:24)
                 HStack(alignment:.firstTextBaseline,spacing:5) {
-                    Text(state.periodTotalText).font(.system(size:24,weight:.semibold)).monospacedDigit()
-                    Text("Token").font(.system(size:16,weight:.medium))
-                }.fixedSize().accessibilityElement(children:.combine)
+                    Text(state.periodTotalText).font(.system(size:22,weight:.semibold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.64)
+                    Text("Token").font(.system(size:14,weight:.medium)).foregroundStyle(BuddyPalette.secondary)
+                }.accessibilityElement(children:.combine)
             }.frame(height:34)
             if state.chartSegments.isEmpty {
                 Text(L("这段时间暂无记录", "No records in this range")).font(.system(size:13)).foregroundStyle(.secondary)
@@ -345,16 +254,16 @@ private struct UsageTrendCellAnchors: PreferenceKey {
             if state.grouping == .weekly,let point=activePoint {
                 RectangleMark(xStart:.value("Week begins",point.startDate),xEnd:.value("Week ends",min(xDomain.upperBound,UsageTrendsPresentation.calendar.date(byAdding:.day,value:1,to:point.endDate) ?? point.endDate)),
                     yStart:.value("Floor",0),yEnd:.value("Ceiling",state.chartYMaximum))
-                    .foregroundStyle(Color.blue.opacity(0.045)).accessibilityHidden(true)
+                    .foregroundStyle(BuddyPalette.line.opacity(0.045)).accessibilityHidden(true)
             }
             renderedSeries
             if let selected=activePoint {
-                RuleMark(x:.value("Selected",selected.date)).foregroundStyle(Color.blue.opacity(0.8))
+                RuleMark(x:.value("Selected",selected.date)).foregroundStyle(BuddyPalette.line.opacity(0.8))
                     .lineStyle(StrokeStyle(lineWidth:1,dash:[4,3])).accessibilityHidden(true)
                 if let tokens=selected.tokens {
                 PointMark(x:.value("Selected",selected.date),y:.value("Selected tokens",Double(tokens)))
                     .symbol {
-                        Circle().fill(Color.blue).overlay(Circle().stroke(Color.white,lineWidth:1.3)).frame(width:16,height:16)
+                        Circle().fill(BuddyPalette.line).overlay(Circle().stroke(Color.white,lineWidth:1.3)).frame(width:16,height:16)
                     }
                     .annotation(position:.top,alignment:annotationAlignment,spacing:8) {
                         if !showingTooltip {Text(UsageTrendFormat.value(selected)).font(.system(size:13,weight:.medium)).monospacedDigit().fixedSize()}
@@ -372,7 +281,7 @@ private struct UsageTrendCellAnchors: PreferenceKey {
             }
             .chartYAxis {
                 AxisMarks(position:.leading,values:state.chartYTicks) { value in
-                    AxisGridLine(stroke:StrokeStyle(lineWidth:0.6,dash:[3,3])).foregroundStyle(Color.primary.opacity(0.11))
+                    AxisGridLine(stroke:StrokeStyle(lineWidth:0.6,dash:[3,3])).foregroundStyle(BuddyPalette.chartGrid)
                     AxisValueLabel {
                         if let tokens=value.as(Double.self) {
                             Text(UsageTrendFormat.chartTokens(tokens)).font(.system(size:12)).frame(width:54,alignment:.trailing)
@@ -406,7 +315,7 @@ private struct UsageTrendCellAnchors: PreferenceKey {
                         VStack(alignment:.leading,spacing:3) {
                             Text(pointLabel).font(.system(size:11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
                             Text(point.tokens.map {(point.isPartialPeriod ? "≥ " : "")+UsageTrendFormat.exactTokens($0)+" Token"} ?? L("暂无记录", "No record")).font(.system(size:13,weight:.medium)).monospacedDigit()
-                        }.padding(9).frame(width:width,alignment:.leading).background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))
+                        }.padding(9).frame(width:width,alignment:.leading).background(BuddyPalette.raised,in:RoundedRectangle(cornerRadius:9))
                             .overlay(RoundedRectangle(cornerRadius:8).stroke(Color.primary.opacity(0.12),lineWidth:0.7))
                             .position(x:min(max(bounds.minX+width/2,bounds.minX+x),bounds.maxX-width/2),y:bounds.minY+27)
                             .allowsHitTesting(false)
@@ -429,12 +338,12 @@ private struct UsageTrendCellAnchors: PreferenceKey {
                 ForEach(state.chartSegments,id:\.id) { segment in
                     ForEach(segment.points) { point in
                         AreaMark(x:.value("Date",point.date),y:.value("Tokens",Double(point.tokens ?? 0)),series:.value("Segment",segment.id))
-                            .foregroundStyle(LinearGradient(colors:[Color.blue.opacity(0.22),Color.blue.opacity(0.015)],startPoint:.top,endPoint:.bottom))
+                            .foregroundStyle(LinearGradient(colors:[BuddyPalette.line.opacity(0.22),BuddyPalette.line.opacity(0.015)],startPoint:.top,endPoint:.bottom))
                             .interpolationMethod(.monotone)
                         LineMark(x:.value("Date",point.date),y:.value("Tokens",Double(point.tokens ?? 0)),series:.value("Segment",segment.id))
-                            .foregroundStyle(Color.blue).lineStyle(StrokeStyle(lineWidth:2)).interpolationMethod(.monotone)
+                            .foregroundStyle(BuddyPalette.line).lineStyle(StrokeStyle(lineWidth:2)).interpolationMethod(.monotone)
                         PointMark(x:.value("Date",point.date),y:.value("Tokens",Double(point.tokens ?? 0)))
-                            .foregroundStyle(Color.blue).symbolSize(28)
+                            .foregroundStyle(BuddyPalette.line).symbolSize(28)
                             .accessibilityLabel(UsageTrendFormat.title(point,grouping:state.grouping))
                             .accessibilityValue(point.tokens.map { (point.isPartialPeriod ? "≥ " : "")+UsageTrendFormat.exactTokens($0)+" Token" } ?? "— Token")
                     }
@@ -476,40 +385,43 @@ private struct UsageTrendCellAnchors: PreferenceKey {
 @MainActor private struct UsageTrendTooltipOverlay: View {
     @ObservedObject var interaction: UsageTrendInteraction
     let map: UsageTrendHeatmap
+    let index: UsageCalendarIndex
     let anchors: [String:Anchor<CGRect>]
     let framesChanged: (([String:CGRect]) -> Void)?
     var body: some View {
         GeometryReader { proxy in
             let gridFrame=anchors["grid"].map {proxy[$0]} ?? .zero
-            let columns=CGFloat(max(1,map.columns.count))
-            let grid=UsageTrendGridGeometry(columns:map.columns.count,cell:max(0,(gridFrame.width-max(0,columns-1)*4.5)/columns),gap:4.5)
-            let frames=grid.frames(in:map,origin:gridFrame.origin)
+            let grid = UsageTrendGridGeometry.fitting(columns:map.columns.count, width:gridFrame.width)
             if let framesChanged {
+                let frames = grid.frames(in:map,origin:gridFrame.origin)
                 Color.clear.onAppear { framesChanged(frames) }.onChange(of:frames) { framesChanged($0) }
             }
-            if let day=interaction.activeDay,let anchor=frames[day],
-               let cell=map.columns.lazy.flatMap(\.cells).first(where:{ $0.day == day && $0.insideRange }),
-               anchor.intersects(CGRect(origin:.zero,size:proxy.size)) {
-                let tokenText=UsageTrendFormat.exactTokens(cell.tokens ?? 0)+" Token"
-                let dateText=UsageTrendFormat.date(cell.date,year:true)
-                let textWidth=(tokenText as NSString).size(withAttributes:[.font:NSFont.monospacedDigitSystemFont(ofSize:13,weight:.regular)]).width
-                let dateWidth=(dateText as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13)]).width
-                let bounds=CGRect(origin:.zero,size:proxy.size)
-                let frame=UsageTrendTooltipPlacement.frame(anchor:anchor,size:CGSize(width:max(140,min(300,max(textWidth,dateWidth)+24)),height:54),bounds:bounds)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(dateText)
-                    Text(tokenText).monospacedDigit()
-                }.font(.system(size:13)).lineLimit(1).minimumScaleFactor(0.85)
-                    .frame(width:max(0,frame.width-24),height:max(0,frame.height-16),alignment:.leading).padding(.horizontal,12).padding(.vertical,8)
-                    .background(.regularMaterial,in:RoundedRectangle(cornerRadius:8))
-                    .overlay(RoundedRectangle(cornerRadius:8).stroke(Color.primary.opacity(0.12),lineWidth:0.6))
-                    .shadow(color:.black.opacity(0.18),radius:6,y:3)
-                    .position(x:frame.midX,y:frame.midY)
-                let above=frame.maxY <= anchor.minY
-                Image(systemName:above ? "arrowtriangle.down.fill" : "arrowtriangle.up.fill")
-                    .font(.system(size:9)).foregroundStyle(Color(nsColor:.windowBackgroundColor))
-                    .position(x:min(max(anchor.midX,frame.minX+12),frame.maxX-12),y:above ? frame.maxY+2 : frame.minY-2)
-                    .accessibilityHidden(true)
+            if let day = interaction.activeDay, let entry = index[day] {
+                let anchor = grid.rect(column:entry.column, row:entry.row)
+                    .offsetBy(dx:gridFrame.minX,dy:gridFrame.minY)
+                let cell = entry.cell
+                if anchor.intersects(CGRect(origin:.zero,size:proxy.size)) {
+                    let tokenText=UsageTrendFormat.exactTokens(cell.tokens ?? 0)+" Token"
+                    let dateText=UsageTrendFormat.date(cell.date,year:true)
+                    let textWidth=(tokenText as NSString).size(withAttributes:[.font:NSFont.monospacedDigitSystemFont(ofSize:13,weight:.regular)]).width
+                    let dateWidth=(dateText as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13)]).width
+                    let bounds=CGRect(origin:.zero,size:proxy.size)
+                    let frame=UsageTrendTooltipPlacement.frame(anchor:anchor,size:CGSize(width:max(140,min(300,max(textWidth,dateWidth)+24)),height:54),bounds:bounds)
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(dateText)
+                        Text(tokenText).monospacedDigit()
+                    }.font(.system(size:13)).lineLimit(1).minimumScaleFactor(0.85)
+                        .frame(width:max(0,frame.width-24),height:max(0,frame.height-16),alignment:.leading).padding(.horizontal,12).padding(.vertical,8)
+                        .background(BuddyPalette.raised,in:RoundedRectangle(cornerRadius:9))
+                        .overlay(RoundedRectangle(cornerRadius:8).stroke(Color.primary.opacity(0.12),lineWidth:0.6))
+                        .shadow(color:.black.opacity(0.18),radius:6,y:3)
+                        .position(x:frame.midX,y:frame.midY)
+                    let above=frame.maxY <= anchor.minY
+                    Image(systemName:above ? "arrowtriangle.down.fill" : "arrowtriangle.up.fill")
+                        .font(.system(size:9)).foregroundStyle(BuddyPalette.raised)
+                        .position(x:min(max(anchor.midX,frame.minX+12),frame.maxX-12),y:above ? frame.maxY+2 : frame.minY-2)
+                        .accessibilityHidden(true)
+                }
             }
         }.allowsHitTesting(false)
     }
@@ -521,12 +433,12 @@ private struct UsageTrendCellAnchors: PreferenceKey {
     @ChartContentBuilder var body:some ChartContent {
                 ForEach(segments) { segment in
                     AreaPlot(segment.points,x:.value("Date",\.date),y:.value("Tokens",\.tokens),series:.value("Segment",\.series))
-                        .foregroundStyle(LinearGradient(colors:[Color.blue.opacity(0.22),Color.blue.opacity(0.015)],startPoint:.top,endPoint:.bottom))
+                        .foregroundStyle(LinearGradient(colors:[BuddyPalette.line.opacity(0.22),BuddyPalette.line.opacity(0.015)],startPoint:.top,endPoint:.bottom))
                         .interpolationMethod(.monotone)
                     LinePlot(segment.points,x:.value("Date",\.date),y:.value("Tokens",\.tokens),series:.value("Segment",\.series))
-                        .foregroundStyle(Color.blue).lineStyle(StrokeStyle(lineWidth:2)).interpolationMethod(.monotone)
+                        .foregroundStyle(BuddyPalette.line).lineStyle(StrokeStyle(lineWidth:2)).interpolationMethod(.monotone)
                     PointPlot(segment.points,x:.value("Date",\.date),y:.value("Tokens",\.tokens))
-                        .foregroundStyle(Color.blue).symbolSize(28)
+                        .foregroundStyle(BuddyPalette.line).symbolSize(28)
                 }
     }
 }

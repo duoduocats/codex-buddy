@@ -1,34 +1,40 @@
 import AppKit
 import SwiftUI
 
-struct SettingsMessagesPage: View {
-    @ObservedObject var model: AppModel
-    var body: some View { RecentMessagesView(manager:model.reminders,challenge:model.challenge,now:model.now) }
-}
+typealias SettingsPagesHost = RetainedPages<BuddyPage>
 
-// Retain each page's search, selection and scroll state. Only the visible native
-// host participates in layout; quota ticks cannot rebuild the whole navigation.
-struct SettingsPagesHost: NSViewRepresentable {
-    var page: BuddyPage
-    var content: (BuddyPage) -> AnyView
+/// A page is constructed on its first visit. The offscreen native hosts retain
+/// their scroll position, focus and selection without participating in layout.
+struct RetainedPages<Page: Hashable>: NSViewRepresentable {
+    let page: Page
+    let content: (Page) -> AnyView
+
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ container: NSView,context: Context) {
-        context.coordinator.show(page,in:container,content:content)
+
+    func updateNSView(_ container: NSView, context: Context) {
+        context.coordinator.show(page, in: container, content: content)
     }
-    final class Coordinator {
-        private var hosts: [BuddyPage:NSHostingView<AnyView>] = [:]
-        private(set) var page: BuddyPage?
-        func show(_ next: BuddyPage,in container: NSView,content: (BuddyPage) -> AnyView) {
+
+    @MainActor final class Coordinator {
+        private var hosts: [Page: NSHostingView<AnyView>] = [:]
+        private(set) var page: Page?
+
+        func show(_ next: Page, in container: NSView, content: (Page) -> AnyView) {
             guard next != page else { return }
-            container.subviews.forEach { $0.removeFromSuperview() }
+            if let page { hosts[page]?.removeFromSuperview() }
             let host: NSHostingView<AnyView>
-            if let existing = hosts[next] { host = existing }
-            else {
-                host = NSHostingView(rootView:AnyView(content(next).font(.system(size:13)).controlSize(.regular)));host.sizingOptions = []
-                host.autoresizingMask = [.width,.height];hosts[next] = host
+            if let cached = hosts[next] {
+                host = cached
+            } else {
+                host = NSHostingView(rootView: AnyView(content(next).buddyInterface()))
+                host.sizingOptions = []
+                host.autoresizingMask = [.width, .height]
+                hosts[next] = host
             }
-            host.frame = container.bounds;container.addSubview(host);page = next
+            host.frame = container.bounds
+            container.addSubview(host)
+            page = next
         }
     }
 }

@@ -30,7 +30,7 @@ struct BuddyNavigationItem: Equatable, Identifiable {
         if let index=dragVisual?.previewIndex,items.indices.contains(index) {return items[index].id}
         return visibleID
     }
-    private func labelColor(_ item:BuddyNavigationItem)->Color {item.id == highlightedID ? .accentColor : .secondary}
+    private func labelColor(_ item:BuddyNavigationItem)->Color {item.id == highlightedID ? BuddyPalette.accent : BuddyPalette.secondary}
     private var settling:Animation? {reduceMotion ? nil : .spring(response:0.32,dampingFraction:0.78)}
     private var showsPressedGlass:Bool {
         if #available(macOS 26.0,*) { return dragVisual != nil && !reduceTransparency }
@@ -94,7 +94,7 @@ struct BuddyNavigationItem: Equatable, Identifiable {
                         height:Double(tabHeight),stretch:1,previewIndex:rest)
                     // Keep the flat selection aligned with the lens so its
                     // return animation can start at the release position.
-                    Capsule().fill(Color.accentColor.opacity(0.14))
+                    Capsule().fill(BuddyPalette.selection)
                         .frame(width:CGFloat(visual.width),height:CGFloat(visual.height))
                         .offset(x:CGFloat(visual.center-visual.width/2))
                         .opacity(showsPressedGlass ? 0 : 1)
@@ -104,7 +104,11 @@ struct BuddyNavigationItem: Equatable, Identifiable {
             }
             .background {
                 if reduceTransparency {Capsule().fill(Color(nsColor:.controlBackgroundColor))}
-                else {Capsule().fill(Color.primary.opacity(0.035))}
+                else {
+                    Capsule().fill(BuddyPalette.surface)
+                        .overlay(Capsule().strokeBorder(BuddyPalette.hairline))
+                        .shadow(color:BuddyPalette.shadow.opacity(0.09),radius:6,y:2)
+                }
             }
             .overlay(alignment:.leading) {
                 if #available(macOS 26.0,*), showsPressedGlass, let visual = dragVisual {

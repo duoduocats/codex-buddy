@@ -3,73 +3,53 @@ import SwiftUI
 import Combine
 
 @MainActor struct SettingsUsagePage: View {
-    let model: AppModel
-    let preview: UsagePreviewModel
-    let previewHighlight: UsagePreviewHighlight
-    var previewFramesChanged: ([UsagePreviewAnchor: CGRect]) -> Void = { _ in }
     @ObservedObject var navigation: UsageNavigationState
-    private let trendInteraction: UsageTrendInteraction?
-    @StateObject private var trends: UsageTrendsPresentation
-    @StateObject private var forecast: UsageForecastPresentation
+    let model: AppModel
+    let trendInteraction: UsageTrendInteraction?
     @StateObject private var clock: UsageHeaderClock
-    init(model: AppModel,preview: UsagePreviewModel,previewHighlight: UsagePreviewHighlight,
-         previewFramesChanged: @escaping ([UsagePreviewAnchor: CGRect]) -> Void = { _ in },
-         navigation: UsageNavigationState,trendInteraction: UsageTrendInteraction? = nil) {
-        self.model=model;self.preview=preview;self.previewHighlight=previewHighlight
-        self.previewFramesChanged=previewFramesChanged;self.navigation=navigation;self.trendInteraction=trendInteraction
-        _trends=StateObject(wrappedValue:UsageTrendsPresentation(model:model))
-        _forecast=StateObject(wrappedValue:UsageForecastPresentation(model:model))
-        _clock=StateObject(wrappedValue:UsageHeaderClock(model:model))
+
+    init(model: AppModel, navigation: UsageNavigationState, trendInteraction: UsageTrendInteraction? = nil) {
+        self.model = model
+        self.navigation = navigation
+        self.trendInteraction = trendInteraction
+        _clock = StateObject(wrappedValue: UsageHeaderClock(model: model))
     }
     private var page: UsageSubpage { navigation.page }
     var body: some View {
-        VStack(spacing:0) {
-            if page == .trends || page == .forecast {
+        GeometryReader { proxy in
+            let layout = ForecastLayout(size:proxy.size)
+            let trailing = page == .forecast ? layout.inspectorWidth : 0
+            VStack(spacing:0) {
                 HStack(spacing:12) {
                     Spacer(minLength:0)
-                    if trends.sample {
+                    if model.isDemonstrating {
                         Text(L("模拟数据", "Sample data")).font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
                             .padding(.horizontal,9).padding(.vertical,4).background(Color.primary.opacity(0.06),in:Capsule()).fixedSize()
                     }
                     Text(clock.timestamp).font(.system(size:13)).foregroundStyle(.secondary).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.8).accessibilityIdentifier("usage-current-time")
                 }.padding(.horizontal,28).padding(.top,12).padding(.bottom,8)
+                RetainedPages(page:page) { item in
+                    switch item {
+                    case .trends: return AnyView(UsageTrendsPage(state:UsageTrendsPresentation(model:model),interaction:trendInteraction))
+                    case .forecast: return AnyView(UsageForecastPage(state:UsageForecastPresentation(model:model)))
+                    }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                BuddyPageRail(items:UsageSubpage.allCases.map {
+                    BuddyNavigationItem(id:$0.rawValue,title:$0.title,symbol:$0.symbol)
+                },selection:Binding(get:{page.rawValue},set:{if let next=UsageSubpage(rawValue:$0) {navigation.page=next}}),
+                    prefix:"usage-tab-",title:L("用量页面", "Usage pages"))
+                    .padding(.trailing,trailing)
             }
-            UsageSubpagesHost(page:page) { item in
-                switch item {
-                case .display:
-                    return AnyView(SettingsOverviewPage(model:model,preview:preview,previewHighlight:previewHighlight,
-                        previewFramesChanged:previewFramesChanged))
-                case .trends: return AnyView(UsageTrendsPage(state:trends,interaction:trendInteraction))
-                case .forecast: return AnyView(UsageForecastPage(state:forecast))
+            .background(page == .forecast ? BuddyPalette.surface : BuddyPalette.canvas)
+            .overlay(alignment:.trailing) {
+                if page == .forecast {
+                    Rectangle().fill(BuddyPalette.hairline).frame(width:1)
+                        .padding(.top,layout.compact ? 48 : 78).padding(.bottom,34)
+                        .padding(.trailing,trailing-1)
+                        .allowsHitTesting(false)
                 }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            BuddyBottomNavigation(items:UsageSubpage.allCases.map {
-                BuddyNavigationItem(id:$0.rawValue,title:$0.title,symbol:$0.symbol)
-            },selection:Binding(get:{page.rawValue},set:{if let next=UsageSubpage(rawValue:$0) {navigation.page=next}}),
-                accessibilityPrefix:"usage-tab-",accessibilityLabel:L("用量页面", "Usage pages"))
-                .frame(width:510,height:60).padding(.top,8).padding(.bottom,14)
-                .frame(maxWidth:.infinity)
-        }
-    }
-}
-
-private struct UsageSubpagesHost: NSViewRepresentable {
-    var page: UsageSubpage
-    var content: (UsageSubpage) -> AnyView
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context:Context) -> NSView { NSView() }
-    func updateNSView(_ view:NSView,context:Context) { context.coordinator.show(page,in:view,content:content) }
-    final class Coordinator {
-        private var hosts: [UsageSubpage:NSHostingView<AnyView>] = [:]
-        private var page: UsageSubpage?
-        func show(_ next: UsageSubpage,in view: NSView,content: (UsageSubpage) -> AnyView) {
-            guard next != page else { return }
-            view.subviews.forEach { $0.removeFromSuperview() }
-            let host: NSHostingView<AnyView>
-            if let existing=hosts[next] { host=existing }
-            else { host=NSHostingView(rootView:content(next));host.sizingOptions=[];host.autoresizingMask=[.width,.height];hosts[next]=host }
-            host.frame=view.bounds;view.addSubview(host);page=next
+            }
         }
     }
 }

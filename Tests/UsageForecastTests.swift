@@ -12,6 +12,7 @@ import Darwin
         math(now: now)
         comparison(now: now)
         segmentation(now: now)
+        coverageAndClock(now: now)
         closedSegmentRetention(now: now)
         binningAndRecentPace(now: now)
         sanitizer(now: now)
@@ -92,6 +93,10 @@ import Darwin
         let scenario = hypothetical.scenario!.windows[0]
         near(scenario.safePercentPerHour, 2.5); near(scenario.remainingAtExtraReset, 6)
         precondition(scenario.relevant && scenario.effectiveResetDate == now.addingTimeInterval(12 * 3_600) && scenario.exhaustionDate == nil)
+        let tick = UsageForecastSnapshot(usage: usage, observations: observations, updated: now,
+            now: now.addingTimeInterval(300), extraResetDate: now.addingTimeInterval(12 * 3_600)).scenario!.windows[0]
+        near(tick.remainingAtExtraReset, 6)
+        near(tick.safePercentPerHour, 30 / (12 - 300.0 / 3_600))
         let later = UsageForecastSnapshot(usage: usage, observations: observations, updated: now, now: now,
             extraResetDate: now.addingTimeInterval(24 * 3_600)).scenario!.windows[0]
         precondition(!later.relevant && later.effectiveResetDate == reset && later.remainingAtExtraReset == nil)
@@ -154,9 +159,52 @@ import Darwin
         }
         let sparse = readings(used: 70, start: 58, span: 6 * 3_600, now: now, reset: reset, interval: 900)
         let poor = UsageForecastSnapshot(usage: response(reset: reset), observations: sparse, updated: now, now: now).windows[0]
-        precondition(poor.coverage < 0.8 && poor.state == .learning)
+        precondition(poor.coverage < 0.8 && poor.state == .learning && poor.provisionalPercentPerHour == nil)
         let old = readings(used: 70, start: 58, span: 6 * 3_600, now: now.addingTimeInterval(-301), reset: reset)
-        precondition(UsageForecastSnapshot(usage: response(reset: reset), observations: old, updated: now, now: now).windows[0].state == .learning)
+        let oldFit = UsageForecastSnapshot(usage: response(reset: reset), observations: old, updated: now, now: now).windows[0]
+        precondition(oldFit.state == .learning && oldFit.provisionalPercentPerHour == nil,
+                     "A newer quota request alone cannot make an old rate recent")
+    }
+
+    static func coverageAndClock(now: Date) {
+        let reset = now.addingTimeInterval(18 * 3_600)
+        let usage = response(reset: reset)
+        for hours in [6, 2] {
+            // A 15-minute gap inside one continuous cycle. Most of the quota
+            // loss occurs in that gap, with a further five points spread out.
+            let span = Double(hours) * 3_600
+            let rows = readings(used: 55, start: 50, span: span, now: now, reset: reset)
+            let history = rows.enumerated().compactMap { index, reading -> UsageForecastObservation? in
+                if index == 9 || index == 10 { return nil }
+                guard index > 10 else { return reading }
+                return UsageForecastObservation(windowID: reading.windowID, observedAt: reading.observedAt,
+                    usedPercent: reading.usedPercent + 15, windowDurationMins: reading.windowDurationMins,
+                    resetDate: reading.resetDate, planType: reading.planType, source: reading.source)
+            }
+            let expected = now.addingTimeInterval(30 * span / 20)
+            for age in [0.0, 60, 300] {
+                let clock = now.addingTimeInterval(age)
+                let window = UsageForecastSnapshot(usage: usage, observations: history, updated: now, now: clock).windows[0]
+                near(window.coverage, (span - 900) / span)
+                let comparison = UsageForecastComparison(window: window, now: clock, allowBudgetReference: true)
+                if hours == 6 {
+                    precondition(comparison.projectionBasis == .measured && window.exhaustionDate == expected)
+                    near(window.observedPercentPerHour, 20.0 / 6)
+                } else {
+                    precondition(comparison.projectionBasis == .provisional && window.observedPercentPerHour == nil)
+                    near(window.provisionalPercentPerHour, 10)
+                }
+                precondition(comparison.baselineExhaustionDate == expected &&
+                             comparison.baselineSegments.first?.points.first?.date == now)
+                near(comparison.sample(at: expected)?.baselineRemaining, 0)
+                near(comparison.sample(at: now.addingTimeInterval(span / 2))?.baselineRemaining, 20)
+            }
+        }
+        let clock = now.addingTimeInterval(120)
+        let cold = UsageForecastSnapshot(usage: usage, observations: [], updated: now, now: clock).windows[0]
+        let budget = UsageForecastComparison(window: cold, now: clock, allowBudgetReference: true)
+        precondition(budget.projectionBasis == .budget && budget.baselineSegments.first?.points.first?.date == clock)
+        near(budget.normalSafePercentPerHour, 30 * 3_600 / reset.timeIntervalSince(clock))
     }
 
     static func comparison(now: Date) {
@@ -280,6 +328,16 @@ import Darwin
             updated: now.addingTimeInterval(301), now: now.addingTimeInterval(301)).windows[0]
         precondition(oldTerminal.state == .exhausted && oldTerminal.observedPercentPerHour == nil,
                      "Observed waiting cannot dilute or indefinitely refresh pre-depletion consumption")
+        let staleResume = UsageForecastComparison(window: oldTerminal, now: now.addingTimeInterval(301),
+            scenarioEnabled: true, extraResetDate: extra, assumesFullReset: true, allowBudgetReference: true)
+        precondition(oldTerminal.provisionalPercentPerHour == nil && staleResume.scenarioSegments.isEmpty &&
+                     staleResume.projectionBasis == .unavailable,
+                     "A stale pre-depletion speed cannot return as a provisional recovery curve")
+        let briefHistory = readings(used: 100, start: 96, span: 3_600, now: now, reset: reset)
+        let justDepleted = UsageForecastSnapshot(usage: response(used: 100, reset: reset), observations: briefHistory,
+            updated: now, now: now).windows[0]
+        precondition(justDepleted.state == .exhausted && justDepleted.provisionalPercentPerHour == nil,
+                     "An exhausted window needs a fully supported pace for post-reset estimates")
 
         let coldZero = UsageForecastSnapshot(usage: response(used: 100, reset: reset), observations: [], updated: now, now: now).windows[0]
         let unknownResume = UsageForecastComparison(window: coldZero, now: now, scenarioEnabled: true,

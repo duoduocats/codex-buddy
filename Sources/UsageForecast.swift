@@ -133,6 +133,33 @@ struct UsageForecastObservation: Codable, Equatable {
         return result
     }
 
+    /// Only the on-screen estimate may bridge an observed A → B → A wobble
+    /// of one second. Storage and evaluation keep the exact original epochs.
+    static func fittingTail(_ segments: [UsageForecastObservationSegment], at now: Date) -> [Self] {
+        guard let last = segments.last, let anchor = last.observations.last?.resetDate,
+              anchor > now, segments.count >= 3 else { return segments.last?.observations ?? [] }
+        var start = segments.count - 1
+        var alternate: Date?
+        while start > 0 {
+            guard let next = segments[start].observations.first,
+                  let previous = segments[start-1].observations.last,
+                  let a = previous.resetDate, let b = next.resetDate,
+                  a != b, a > now, abs(a.timeIntervalSince(anchor)) <= 1,
+                  previous.windowID == next.windowID, previous.source == next.source,
+                  previous.planType == next.planType, previous.windowDurationMins == next.windowDurationMins,
+                  next.usedPercent >= previous.usedPercent,
+                  next.observedAt > previous.observedAt,
+                  next.observedAt.timeIntervalSince(previous.observedAt) <= 900 else { break }
+            if a != anchor {
+                if let alternate, alternate != a { break }
+                alternate = a
+            }
+            start -= 1
+        }
+        guard segments.count - start >= 3 else { return last.observations }
+        return segments[start...].flatMap(\.observations)
+    }
+
     private var initialSegmentID: String {
         let values = [windowID.bucketID, windowID.role.rawValue, source, planType ?? "",
             windowDurationMins.map(String.init) ?? "", resetDate.map { String($0.timeIntervalSince1970.bitPattern) } ?? "",
@@ -225,19 +252,20 @@ struct UsageForecastScenario: Equatable {
 }
 
 struct UsageForecastSnapshot: Equatable {
+    enum Purpose { case evaluation, display }
     static let freshness: TimeInterval = 300
     let windows: [UsageForecastWindow]
     let limitingWindow: UsageForecastWindow?
     let scenario: UsageForecastScenario?
 
     init(usage: UsageResponse?, observations: [UsageForecastObservation], updated: Date?, now: Date,
-         extraResetDate: Date? = nil) {
+         extraResetDate: Date? = nil, purpose: Purpose = .evaluation) {
         let fresh = updated.map { UsageForecastObservation.validDate($0) && $0 <= now.addingTimeInterval(60)
             && now.timeIntervalSince($0) <= Self.freshness } ?? false
         let current = usage.map { Self.currentReadings($0, now: now) } ?? []
         windows = current.map { reading in
             let matching = observations.filter { $0.windowID == reading.windowID }
-            return Self.forecast(reading, history: matching, updated: updated, now: now, fresh: fresh)
+            return Self.forecast(reading, history: matching, updated: updated, now: now, fresh: fresh, purpose:purpose)
         }
         limitingWindow = windows.filter { ($0.state == .ready || $0.state == .exhausted) && $0.exhaustionDate != nil }
             .min { ($0.exhaustionDate ?? .distantFuture) < ($1.exhaustionDate ?? .distantFuture) }
@@ -252,7 +280,8 @@ struct UsageForecastSnapshot: Equatable {
                 let effective = min(normal, extraResetDate)
                 let hours = effective.timeIntervalSince(now) / 3_600
                 let projection = relevant ? window.observedPercentPerHour.map {
-                    max(0, window.remainingPercent - $0 * hours)
+                    let reading = window.observations.last?.observedAt ?? now
+                    return max(0, window.remainingPercent - $0 * effective.timeIntervalSince(reading) / 3_600)
                 } : nil
                 return UsageForecastScenarioWindow(windowID: window.windowID, effectiveResetDate: effective,
                     safePercentPerHour: window.remainingPercent / hours, remainingAtExtraReset: projection,
@@ -268,14 +297,16 @@ struct UsageForecastSnapshot: Equatable {
     }
 
     private static func forecast(_ current: UsageForecastObservation, history: [UsageForecastObservation],
-                                 updated: Date?, now: Date, fresh: Bool) -> UsageForecastWindow {
+                                 updated: Date?, now: Date, fresh: Bool, purpose: Purpose) -> UsageForecastWindow {
         let remaining = 100 - current.usedPercent
         let reset = current.resetDate
         let hours = reset.flatMap { $0 > now ? $0.timeIntervalSince(now) / 3_600 : nil }
         let safe = fresh ? hours.map { remaining / $0 } : nil
         let minimumSpan: TimeInterval = (current.windowDurationMins ?? 1_440) >= 1_440 ? 21_600 : 3_600
         let retained = UsageForecastObservation.merged(existing: history, incoming: [], at: now)
-        var segment = UsageForecastObservation.segments(retained, at: now).last?.observations ?? []
+        let segments = UsageForecastObservation.segments(retained, at: now)
+        var segment = purpose == .display ? UsageForecastObservation.fittingTail(segments, at:now)
+                                          : segments.last?.observations ?? []
         if let last = segment.last, last.resetDate != reset || last.planType != current.planType
             || last.windowDurationMins != current.windowDurationMins
             || abs(last.usedPercent - current.usedPercent) > 0.01 { segment = [] }
@@ -285,7 +316,9 @@ struct UsageForecastSnapshot: Equatable {
         if remaining == 0, let exhausted = segment.firstIndex(where: { $0.usedPercent == 100 }) {
             segment = Array(segment[...exhausted])
         }
-        let rateEnd = remaining == 0 ? min(segment.last?.observedAt ?? now, now) : now
+        // A clock tick is not another observation. Fit the same sample window
+        // until a reading arrives, while checking freshness against the clock.
+        let rateEnd = min(segment.last?.observedAt ?? now, now)
         let rateCutoff = rateEnd.addingTimeInterval(-minimumSpan)
         if let index = segment.firstIndex(where: { $0.observedAt >= rateCutoff }) {
             let start = segment[index].observedAt == rateCutoff ? index : max(0, index - 1)
@@ -295,20 +328,25 @@ struct UsageForecastSnapshot: Equatable {
         var rate: Double?, lower: Double?, upper: Double?, depletion: Date?, reaches: Bool?, projected: Double?
         let bins = Set(segment.map { Int64(floor($0.observedAt.timeIntervalSince1970 / 300)) }).count
         let span = (segment.last?.observedAt.timeIntervalSince(segment.first?.observedAt ?? now)) ?? 0
-        var covered: TimeInterval = 0, movement = 0.0, blockRates = [Double]()
+        // Short intervals establish coverage. Once coverage is sufficient, the
+        // endpoints include quota consumed in a 10–15 minute sampling gap.
+        let movement = max(0, (segment.last?.usedPercent ?? 0) - (segment.first?.usedPercent ?? 0))
+        var covered: TimeInterval = 0, blockRates = [Double]()
         for pair in zip(segment, segment.dropFirst()) {
             let elapsed = pair.1.observedAt.timeIntervalSince(pair.0.observedAt)
             if elapsed > 0 && elapsed <= 600 {
                 let delta = max(0, pair.1.usedPercent - pair.0.usedPercent)
-                covered += elapsed; movement += delta; blockRates.append(delta * 3_600 / elapsed)
+                covered += elapsed
+                blockRates.append(delta * 3_600 / elapsed)
             }
         }
         let coverage = span > 0 ? min(1, covered / span) : 0
         var supportedRate: Double?, supportedLower: Double?, supportedUpper: Double?
-        let supported = segment.last.map { now.timeIntervalSince($0.observedAt) <= freshness } == true
-            && bins >= 6 && span >= minimumSpan && coverage >= 0.8
-        if supported, movement >= 2, covered > 0 {
-            let measured = movement * 3_600 / covered
+        let recent = segment.last.map { (0...freshness).contains(now.timeIntervalSince($0.observedAt)) } == true
+        let eligible = recent && bins >= 6 && coverage >= 0.8
+        let supported = eligible && span >= minimumSpan
+        if supported, movement >= 2 {
+            let measured = movement * 3_600 / span
             if measured.isFinite && measured > 0 {
                 supportedRate = measured
                 let sorted = blockRates.sorted()
@@ -335,10 +373,10 @@ struct UsageForecastSnapshot: Equatable {
                 rate = measured; lower = supportedLower; upper = supportedUpper; state = .ready
                 let seconds = remaining * 3_600 / measured
                 if seconds.isFinite, seconds >= 0, let reset {
-                    let date = now.addingTimeInterval(seconds)
+                    let date = rateEnd.addingTimeInterval(seconds)
                     reaches = date >= reset
                     if date < reset { depletion = date }
-                    projected = max(0, remaining - measured * (hours ?? 0))
+                    projected = max(0, remaining - measured * reset.timeIntervalSince(rateEnd) / 3_600)
                 }
             }
         }
@@ -348,8 +386,8 @@ struct UsageForecastSnapshot: Equatable {
             exhaustionDate: depletion, reachesReset: reaches, remainingAtReset: projected, state: state,
             sampleCount: bins, coverage: coverage, observations: segment)
         result.historicalObservations=retained.filter {$0.windowDurationMins == current.windowDurationMins && $0.planType == current.planType && $0.source == current.source}
-        if fresh,rate == nil,bins >= 6,span >= 3600,coverage >= 0.8,movement >= 1,covered > 0 {
-            result.provisionalPercentPerHour=movement*3600/covered
+        if eligible, span >= 3_600, movement >= 1, state == .learning || state == .quiet {
+            result.provisionalPercentPerHour = movement * 3_600 / span
         }
         return result
     }
@@ -435,7 +473,8 @@ struct UsageForecastComparison: Equatable {
         state = quotaError || !validNow || !validRemaining ? .unavailable : window.state
         let measured = supportedCurrent && (window.state == .ready || window.state == .exhausted)
             ? window.observedPercentPerHour.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } : nil
-        let preliminary=allowBudgetReference && supportedCurrent ? window.provisionalPercentPerHour.flatMap {$0.isFinite && $0 > 0 ? $0 : nil} : nil
+        let preliminary = allowBudgetReference && supportedCurrent && window.remainingPercent > 0
+            ? window.provisionalPercentPerHour.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } : nil
         let budget=allowBudgetReference && supportedCurrent && window.remainingPercent > 0 ? futureReset.map {window.remainingPercent*3600/$0.timeIntervalSince(current)} : nil
         let rate=measured ?? preliminary ?? budget
         projectionBasis=measured != nil ? .measured : preliminary != nil ? .provisional : budget != nil ? .budget : .unavailable
@@ -473,10 +512,21 @@ struct UsageForecastComparison: Equatable {
                 points: [.init(id: "history.current.0", date: current, remaining: window.remainingPercent)])]
         } else { historySegments = historical }
 
+        // A measured projection starts at its reading, even as the clock
+        // advances. A spending budget and observed waiting start at present.
+        let baselineStart: Date
+        if measured != nil || preliminary != nil, window.remainingPercent > 0,
+           let reading = window.observations.last, domain.contains(reading.observedAt),
+           reading.observedAt <= current {
+            baselineStart = reading.observedAt
+        } else {
+            baselineStart = current
+        }
+
         // Bridge only a still-fresh last-known balance, never a reset or stale gap.
         // This visual handoff is not persisted or used for fitting/evaluation.
         let lastReading=(window.historicalObservations.isEmpty ? window.observations : window.historicalObservations).last
-        if supportedCurrent,let reading=lastReading,let last=historySegments.last?.points.last,
+        if (baselineStart == current || relevant),supportedCurrent,let reading=lastReading,let last=historySegments.last?.points.last,
            reading.windowID == window.windowID,reading.windowDurationMins == window.windowDurationMins,
            reading.resetDate == window.resetDate,reading.observedAt == last.date,
            abs(last.remaining-window.remainingPercent) < 0.01,
@@ -492,10 +542,11 @@ struct UsageForecastComparison: Equatable {
         var baselineSeconds: Double?, scenarioSeconds: Double?, saved: Double?
         if let end = futureReset {
             if let rate {
-                let normal = Self.path(id: "baseline", from: current, remaining: window.remainingPercent,
+                let normal = Self.path(id: "baseline", from: baselineStart, remaining: window.remainingPercent,
                     rate: rate, to: end, ticks: axisDates)
                 baseline = normal.segments; baselineWaits = normal.waiting
-                baselineZero = normal.exhaustion; baselineSeconds = normal.waiting.reduce(0) { $0 + $1.duration }
+                baselineZero = normal.exhaustion
+                baselineSeconds = normal.waiting.reduce(0) { $0 + $1.end.timeIntervalSince(max(current, $1.start)) }
                 if relevant, let extra = acceptedExtra {
                     let dates=Array(Set([current,extra]+axisDates.filter {$0 > current && $0 < extra})).sorted()
                     let span=extra.timeIntervalSince(current)

@@ -1,3 +1,6 @@
+#if canImport(BuddyTestCore)
+@testable import BuddyTestCore
+#endif
 import AppKit
 import SwiftUI
 import ServiceManagement
@@ -144,8 +147,36 @@ import ServiceManagement
         var made=[BuddyPage:Int]()
         func content(_ page: BuddyPage) -> AnyView { made[page,default:0] += 1;return AnyView(Text(page.title)) }
         for _ in 0..<5 { for page in BuddyPage.allCases { pages.show(page,in:container,content:content) } }
-        check(made.values.allSatisfy { $0 == 1 } && made.count == 4 && container.subviews.count == 1,"Revisit hosts must be reused and hidden pages must not participate in layout")
+        check(BuddyPage.allCases == [.menuBar, .overview, .messages, .pets, .general],"Sidebar order must match the five destinations")
+        check(made.values.allSatisfy { $0 == 1 } && made.count == BuddyPage.allCases.count && container.subviews.count == 1,
+              "Revisit hosts must be reused and hidden pages must not participate in layout")
         print("Navigation checks passed: one host per page, retained page state and only visible-page layout")
+
+        let panes = RetainedPages<UsageSubpage>.Coordinator()
+        var loaded: [UsageSubpage] = []
+        let usageContainer = NSView(frame:container.bounds)
+        for tab in [UsageSubpage.defaultPage, .forecast, .trends, .forecast] {
+            panes.show(tab, in: usageContainer) { selected in
+                loaded.append(selected)
+                return AnyView(Text(selected.title))
+            }
+            check(usageContainer.subviews.count == 1, "Only one usage tab may participate in layout")
+        }
+        check(loaded == [.forecast, .trends], "Each usage page should be created on first visit only")
+
+        let appearanceDefaults = UsagePreviewPreferences()
+        let appearance = AppearanceSettings(preferences:appearanceDefaults)
+        check(appearance.mode == .system && appearance.mode.nativeAppearance == nil)
+        for mode in [BuddyAppearance.dark, .light, .system] {
+            appearance.mode = mode
+            let recovered = AppearanceSettings(preferences:appearanceDefaults)
+            check(recovered.mode == mode, "The selected appearance must survive relaunch")
+            let expected: NSAppearance.Name? = mode == .dark ? .darkAqua : mode == .light ? .aqua : nil
+            check(recovered.mode.nativeAppearance?.name == expected, "System appearance must remain dynamic")
+        }
+        appearanceDefaults.set("unrecognized", forKey:"interfaceAppearance")
+        check(AppearanceSettings(preferences:appearanceDefaults).mode == .system)
+        print("Appearance and navigation passed: three persistent modes, lazy pages, cached usage tabs")
 
         var large=[PetTheme]()
         for i in 0..<10_000 { var item=theme;item.remoteID="fixture-\(i)";item.name="Cat \(10_000-i)";item.author=i % 2 == 0 ? "Even Tester" : "Odd Tester";large.append(item) }

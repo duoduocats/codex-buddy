@@ -2,6 +2,12 @@ import AppKit
 import SwiftUI
 
 struct UsageTrendGridGeometry:Equatable {
+    static func fitting(columns: Int, width: CGFloat) -> Self {
+        let gap: CGFloat = 4.5
+        let available = width - CGFloat(max(0, columns - 1)) * gap
+        return Self(columns: columns, cell: max(0, available / CGFloat(max(1, columns))), gap: gap)
+    }
+
     let columns:Int
     let cell:CGFloat
     let gap:CGFloat
@@ -90,16 +96,22 @@ struct UsageTrendGridGeometry:Equatable {
     }
     override var intrinsicContentSize:NSSize {geometry.size}
     override func draw(_ dirtyRect:NSRect) {
+        let colors: [NSColor] = dark
+            ? [NSColor(BuddyPalette.muted).withAlphaComponent(0.36),
+               NSColor(srgbRed:0.16, green:0.29, blue:0.48, alpha:1), NSColor(srgbRed:0.18, green:0.41, blue:0.72, alpha:1),
+               NSColor(srgbRed:0.29, green:0.57, blue:0.91, alpha:1), NSColor(BuddyPalette.accent)]
+            : [NSColor(BuddyPalette.muted).withAlphaComponent(0.23),
+               NSColor(srgbRed:0.77, green:0.86, blue:1, alpha:1), NSColor(srgbRed:0.54, green:0.72, blue:1, alpha:1),
+               NSColor(srgbRed:0.26, green:0.52, blue:0.95, alpha:1), NSColor(BuddyPalette.accent)]
         for day in ordered {
             guard let rect=frames[day],rect.insetBy(dx:-1,dy:-1).intersects(dirtyRect),let cell=records[day] else {continue}
             let color:NSColor
             if let intensity=cell.intensity {
-                color=intensity == 0 ? NSColor.labelColor.withAlphaComponent(dark ? 0.22 : 0.13)
-                    : NSColor.systemBlue.withAlphaComponent([0,0.38,0.58,0.78,1][min(4,intensity)])
-            } else {color=NSColor.labelColor.withAlphaComponent(dark ? 0.11 : 0.045)}
+                color = colors[min(4,max(0,intensity))]
+            } else { color = NSColor(BuddyPalette.inset) }
             let path=NSBezierPath(roundedRect:rect,xRadius:3,yRadius:3);color.setFill();path.fill()
             if day == selectedDay || day == hoveredDay || day == focusedDay {
-                NSColor.systemBlue.setStroke();path.lineWidth=1.2;path.stroke()
+                NSColor(BuddyPalette.ink).setStroke();path.lineWidth=1.5;path.stroke()
             }
         }
     }

@@ -1,6 +1,14 @@
 import Foundation
 import CoreFoundation
 
+enum DailyTokenRange: Int, CaseIterable {
+    case days7 = 7
+    case days14 = 14
+    case days30 = 30
+
+    static func label(days: Int) -> String { L("近\(days)天", "Last \(days) days") }
+}
+
 struct DailyTokenUsage: Equatable, Identifiable {
     let day: String
     let tokens: Int64

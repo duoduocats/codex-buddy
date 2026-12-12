@@ -30,7 +30,7 @@ swiftc -module-cache-path "$BUILD/module-cache" -swift-version 5 -Osize -whole-m
 strip -x "$APP/Contents/MacOS/CodexBuddy"
 cp "$ROOT/Info.plist" "$APP/Contents/Info.plist"
 cp "$BUILD/icon-assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
-cp "$ROOT/Resources/BuddyMark.png" "$ROOT/Resources/BuddyHead.png" "$ROOT/Resources/install-update.sh" "$APP/Contents/Resources/"
+cp "$ROOT/Resources/BuddyMark.png" "$ROOT/Resources/BuddyHead.png" "$ROOT/Resources/ForecastBuddy.png" "$ROOT/Resources/PanelBuddy.png" "$ROOT/Resources/install-update.sh" "$APP/Contents/Resources/"
 cp "$ROOT/Resources/ActivityCalendar.png" "$APP/Contents/Resources/"
 # Localized display names keep the legacy bundle path compatible with older updaters.
 for language in en zh-Hans; do

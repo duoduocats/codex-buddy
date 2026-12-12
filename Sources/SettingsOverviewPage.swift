@@ -2,14 +2,15 @@ import AppKit
 import SwiftUI
 
 struct SettingsOverviewPage: View {
-    @ObservedObject var model: AppModel
-    let preview: UsagePreviewModel
-    let previewHighlight: UsagePreviewHighlight
+    @ObservedObject var settings: PanelSettings
+    @ObservedObject var reminders: ResetReminderManager
+    @StateObject private var preview = UsagePreviewModel()
+    @State private var previewHighlight = UsagePreviewHighlight()
     var previewFramesChanged: ([UsagePreviewAnchor: CGRect]) -> Void = { _ in }
     @Environment(\.colorScheme) private var colorScheme
     var body: some View {
-        overview.onAppear { preview.apply(UsagePreviewStyle(model)) }
-            .onChange(of:UsagePreviewStyle(model)) { preview.apply($0) }
+        overview.onAppear { preview.apply(UsagePreviewStyle(settings:settings, reminders:reminders)) }
+            .onChange(of:UsagePreviewStyle(settings:settings, reminders:reminders)) { preview.apply($0) }
     }
     private var overview: some View {
         GeometryReader { geometry in
@@ -18,13 +19,13 @@ struct SettingsOverviewPage: View {
                     Group {
                         if geometry.size.width >= 1066 {
                             UsageOverviewColumns {
-                                menuControls.frame(width:270)
+                                leftControls.frame(width:270)
                                 previewColumn
                                 panelControls.frame(width:300)
                             }
                         } else {
                             HStack(alignment:UsagePreviewAlignment.menuTop,spacing:36) {
-                                VStack(spacing:22) { menuControls;panelControls }.frame(width:270)
+                                VStack(spacing:22) { leftControls;panelControls }.frame(width:270)
                                     .alignmentGuide(UsagePreviewAlignment.menuTop) { $0[.top] }
                                 previewColumn
                             }
@@ -40,98 +41,146 @@ struct SettingsOverviewPage: View {
             }
         }
     }
+    private var leftControls: some View {
+        VStack(spacing:18) {
+            menuControls
+            shareControls
+        }
+    }
     private var previewColumn: some View {
         VStack(spacing:16) {
-            Text(L("模拟数据预览", "Sample data preview")).font(.system(size:12)).foregroundStyle(.secondary)
+            Label(L("模拟数据预览", "Sample data preview"), systemImage:"eye")
+                .font(BuddyLayout.caption).foregroundStyle(BuddyPalette.secondary)
                 .frame(maxWidth:.infinity,alignment:.leading)
             UsagePreviewCanvas(model:preview.model,updates:preview.updates)
         }.frame(width:380)
     }
     private var menuControls: some View {
         VStack(alignment:.leading,spacing:16) {
-            Text(L("顶栏", "Menu bar")).font(.system(size:18,weight:.semibold))
+            BuddySectionTitle(title:L("顶栏主题", "Menu bar theme"),symbol:"menubar.rectangle")
             control(.theme) {
-                VStack(alignment:.leading,spacing:18) {
-                    Text(L("顶栏主题", "Menu bar theme")).font(.system(size:14,weight:.semibold))
-                    HStack(spacing:4) {
-                        ForEach(MenuBarTheme.allCases) { theme in
-                            Button { model.menuBarTheme = theme } label: {
-                                VStack(spacing:8) {
-                                    Image(nsImage:DuoDrawing.image(size:NSSize(width:32,height:26),
-                                        window:LimitWindow(usedPercent:0,windowDurationMins:nil,resetsAt:nil),
-                                        credits:4,now:preview.model.now,menu:true,dark:model.menuBarTheme == theme || colorScheme == .dark,
-                                        menuTheme:theme,showsLabel:false)).frame(width:32,height:26).accessibilityHidden(true)
-                                    Text(theme.title).font(.system(size:13,weight:.medium))
-                                }.frame(maxWidth:.infinity).frame(height:72)
-                                    .foregroundStyle(model.menuBarTheme == theme ? Color.white : Color.primary)
-                                    .background(model.menuBarTheme == theme ? Color.blue : Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:8))
-                                    .overlay(RoundedRectangle(cornerRadius:8).stroke(model.menuBarTheme == theme ? Color.blue.opacity(0.9) : .clear,lineWidth:1))
-                                    .contentShape(RoundedRectangle(cornerRadius:8))
-                            }.buttonStyle(.plain).accessibilityLabel(theme.title)
-                                .accessibilityAddTraits(model.menuBarTheme == theme ? .isSelected : [])
-                        }
+                HStack(spacing:10) {
+                    ForEach(MenuBarTheme.allCases) { theme in
+                        themeOption(theme)
                     }
-                    HStack(spacing:12) {
-                        ForEach(MenuBarTheme.allCases) { theme in
-                            VStack(spacing:9) {
-                                Image(nsImage:DuoDrawing.image(size:NSSize(width:64,height:52),
-                                    window:LimitWindow(usedPercent:32,windowDurationMins:10080,resetsAt:preview.model.now.addingTimeInterval(4*86_400).timeIntervalSince1970),
-                                    credits:3,now:preview.model.now,menu:true,dark:colorScheme == .dark,menuTheme:theme))
-                                    .frame(width:64,height:52).accessibilityHidden(true)
-                                Text(theme == .ring ? "Ring" : "DuoDuoCat").font(.system(size:11))
-                            }.frame(maxWidth:.infinity)
-                        }
-                    }.padding(.vertical,8)
                 }
             }
+            Divider()
             control(.display) {
                 VStack(alignment:.leading,spacing:16) {
                     Text(L("显示内容", "Display")).font(.system(size:14,weight:.semibold))
                     SettingsSegments(labels:[L("时间", "Time"),L("百分比", "Percentage")],selection:Binding(
-                        get:{model.menuShowsPercentage ? 1 : 0},set:{model.menuShowsPercentage = $0 == 1}),
+                        get:{settings.menuShowsPercentage ? 1 : 0},set:{settings.menuShowsPercentage = $0 == 1}),
                         accessibilityLabel:L("显示内容", "Display")).frame(height:30)
                 }
             }
-        }.padding(16).background(Color.primary.opacity(0.02),in:RoundedRectangle(cornerRadius:18))
-            .overlay(RoundedRectangle(cornerRadius:18).stroke(Color.primary.opacity(0.09),lineWidth:0.7))
+        }.padding(18).buddySurface()
             .usagePreviewAnchor(.layout(.menuControls))
     }
+    private func themeOption(_ theme: MenuBarTheme) -> some View {
+        let selected = settings.menuBarTheme == theme
+        let shape = RoundedRectangle(cornerRadius:13,style:.continuous)
+        return Button { settings.menuBarTheme = theme } label: {
+            VStack(spacing:9) {
+                Image(nsImage:DuoDrawing.image(size:NSSize(width:60,height:48),
+                    window:preview.model.window,credits:preview.model.credits,now:preview.model.now,
+                    menu:true,dark:colorScheme == .dark,menuShowsPercentage:settings.menuShowsPercentage,
+                    menuTheme:theme))
+                    .frame(width:60,height:48).accessibilityHidden(true)
+                Text(theme.title).font(.system(size:13,weight:.medium))
+                    .foregroundStyle(selected ? BuddyPalette.accent : BuddyPalette.ink)
+            }.frame(maxWidth:.infinity).frame(height:110)
+                .background(selected ? BuddyPalette.selection : BuddyPalette.inset,in:shape)
+                .overlay(shape.strokeBorder(selected ? BuddyPalette.accent : BuddyPalette.hairline,lineWidth:selected ? 1.5 : 1))
+                .overlay(alignment:.topTrailing) {
+                    if selected {
+                        Image(systemName:"checkmark.circle.fill").font(.system(size:14,weight:.medium))
+                            .foregroundStyle(BuddyPalette.accent).padding(7).accessibilityHidden(true)
+                    }
+                }
+                .contentShape(shape)
+        }.buttonStyle(.plain).accessibilityLabel(theme.title)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func rangeSelector(_ label:String, identifier:String, days:[Int], selected:Int,
+                               title:(Int) -> String, set:@escaping (Int) -> Void) -> some View {
+        HStack(spacing:8) {
+            Text(label).font(.system(size:13,weight:.medium)).foregroundStyle(BuddyPalette.secondary)
+            Spacer(minLength:0)
+            BuddyChoiceMenu(choices:days.map { .init(id:String($0),title:title($0)) },
+                            selectedID:String(selected),label:label,identifier:identifier) { id in
+                if let day=Int(id),days.contains(day) { set(day) }
+            }.frame(width:AppLanguage.chinese ? 120 : 142,height:32)
+        }
+    }
+
     private var panelControls: some View {
-        VStack(alignment:.leading,spacing:16) {
-            Text(L("展开面板", "Panel")).font(.system(size:18,weight:.semibold))
+        VStack(alignment:.leading,spacing:14) {
+            BuddySectionTitle(title:L("展开面板", "Panel"),symbol:"rectangle.topthird.inset.filled")
             control(.messages) {
                 VStack(spacing:14) {
                     overviewToggle(L("消息通知", "Messages"),selection:Binding(
-                        get:{model.reminders.messagesEnabled},set:{model.reminders.setMessagesEnabled($0)}))
+                        get:{reminders.messagesEnabled},set:{reminders.setMessagesEnabled($0)}))
                     Divider()
                     VStack(spacing:12) {
                         overviewToggle(L("重置提醒", "Reset reminders"),selection:Binding(
-                            get:{model.reminders.resetMessagesEnabled},set:{model.reminders.setResetMessagesEnabled($0)}))
+                            get:{reminders.resetMessagesEnabled},set:{reminders.setResetMessagesEnabled($0)}))
                         overviewToggle(L("活动消息", "Activity messages"),selection:Binding(
-                            get:{model.reminders.activityMessagesEnabled},set:{model.reminders.setActivityMessagesEnabled($0)}))
-                    }.padding(.leading,14).disabled(!model.reminders.messagesEnabled)
+                            get:{reminders.activityMessagesEnabled},set:{reminders.setActivityMessagesEnabled($0)}))
+                    }.padding(.leading,14).disabled(!reminders.messagesEnabled)
                 }
             }
+            Divider()
             control(.resets) {
                 VStack(alignment:.leading,spacing:16) {
-                    overviewToggle(L("重置明细", "Reset details"),selection:$model.showResetDetails)
+                    overviewToggle(L("重置明细", "Reset details"),selection:$settings.showResetDetails)
                     Divider()
                     Text(L("显示范围", "Show")).font(.system(size:12)).foregroundStyle(.secondary)
                     SettingsSegments(labels:[L("全部", "All"),L("最近到期", "Upcoming")],selection:Binding(
-                        get:{model.resetDetailsOnlySoonest ? 1 : 0},set:{model.resetDetailsOnlySoonest = $0 == 1}),
-                        accessibilityLabel:L("重置明细展示范围", "Reset detail range")).frame(height:30).disabled(!model.showResetDetails)
-                    if model.resetDetailsOnlySoonest && model.showResetDetails {
-                        Picker(L("到期范围", "Expiry window"),selection:$model.resetExpiryWindowDays) {
-                            ForEach([1,3,7,14,30],id:\.self) { days in Text(L("未来 \(days) 天", "Next \(days) days")).tag(days) }
-                        }.pickerStyle(.menu)
+                        get:{settings.resetDetailsOnlySoonest ? 1 : 0},set:{settings.resetDetailsOnlySoonest = $0 == 1}),
+                        accessibilityLabel:L("重置明细展示范围", "Reset detail range")).frame(height:30).disabled(!settings.showResetDetails)
+                    if settings.resetDetailsOnlySoonest && settings.showResetDetails {
+                        rangeSelector(L("到期范围","Expiry window"), identifier:"reset-expiry-range-settings",
+                            days:[1,3,7,14,30],selected:settings.resetExpiryWindowDays,
+                            title:{ L("未来 \($0) 天","Next \($0) days") }) { settings.resetExpiryWindowDays=$0 }
                     }
                 }
             }
-            control(.chart) { overviewToggle(L("每日 Token 用量", "Daily token usage"),selection:$model.showDailyTokenUsage) }
-            control(.sharing) { overviewToggle(L("分享按钮", "Sharing button"),selection:$model.showUsageShareButton).disabled(!model.showDailyTokenUsage) }
-        }.padding(16).background(Color.primary.opacity(0.02),in:RoundedRectangle(cornerRadius:18))
-            .overlay(RoundedRectangle(cornerRadius:18).stroke(Color.primary.opacity(0.09),lineWidth:0.7))
+            Divider()
+            control(.chart) {
+                VStack(alignment:.leading,spacing:12) {
+                    overviewToggle(DailyUsageChart.title,selection:$settings.showDailyTokenUsage)
+                    if settings.showDailyTokenUsage {
+                        Divider()
+                        rangeSelector(L("时间范围","Date range"),identifier:"daily-token-range-settings",
+                            days:DailyTokenRange.allCases.map(\.rawValue),selected:settings.dailyTokenRange.rawValue,
+                            title:DailyTokenRange.label(days:)) { days in
+                                if let range=DailyTokenRange(rawValue:days) { settings.dailyTokenRange=range }
+                            }
+                    }
+                }
+            }
+        }.padding(18).buddySurface()
             .usagePreviewAnchor(.layout(.panelControls))
+    }
+    private var shareControls: some View {
+        VStack(alignment:.leading,spacing:8) {
+            ShareSettingsHeading(quickCopy:settings.quickUsageShare)
+                .font(.system(size:18,weight:.semibold))
+                .padding(.bottom,4)
+            overviewToggle(L("每周额度", "Weekly limit"),selection:$settings.showWeeklyShareButton)
+                .usagePreviewAnchor(.control(.weeklySharing))
+                .onHover { previewHighlight.setHovered($0 ? .weeklySharing : nil) }
+            overviewToggle(DailyUsageChart.title,selection:$settings.showUsageShareButton)
+                .disabled(!settings.showDailyTokenUsage)
+                .usagePreviewAnchor(.control(.sharing))
+                .onHover { previewHighlight.setHovered($0 ? .sharing : nil) }
+            Divider()
+            overviewToggle(L("直接复制图片", "Copy image directly"),selection:$settings.quickUsageShare)
+                .disabled(!settings.showWeeklyShareButton && !(settings.showDailyTokenUsage && settings.showUsageShareButton))
+        }.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+            .buddySurface()
     }
     private func overviewToggle(_ title: String,selection: Binding<Bool>) -> some View {
         HStack(spacing:12) {
@@ -141,10 +190,48 @@ struct SettingsOverviewPage: View {
         }.frame(minHeight:32)
     }
     private func control<Content: View>(_ part: UsagePreviewPart,@ViewBuilder content: () -> Content) -> some View {
-        content().frame(maxWidth:.infinity,alignment:.leading).padding(14)
-            .background(Color.primary.opacity(0.025),in:RoundedRectangle(cornerRadius:12))
-            .overlay(RoundedRectangle(cornerRadius:12).stroke(Color.primary.opacity(0.085),lineWidth:0.6))
+        content().frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,4)
+            .contentShape(Rectangle())
             .usagePreviewAnchor(.control(part)).onHover { previewHighlight.setHovered($0 ? part : nil) }
+    }
+}
+
+private struct ShareSettingsHeading: View {
+    let quickCopy: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var highlighting = false
+    @State private var cue: Task<Void,Never>?
+
+    var body: some View {
+        Label {
+            Text(L("分享", "Sharing"))
+        } icon: {
+            ZStack {
+                Image(systemName:"square.and.arrow.up").foregroundStyle(BuddyPalette.accent).opacity(highlighting ? 0 : 1)
+                Image(systemName:"doc.on.doc").foregroundStyle(Color.white).opacity(highlighting ? 1 : 0)
+            }
+            .font(.system(size: 15, weight: .semibold)).frame(width:30,height:30)
+            .background(highlighting ? BuddyPalette.solid : BuddyPalette.accent.opacity(0.10),
+                        in: RoundedRectangle(cornerRadius:9))
+            .animation(reduceMotion ? nil : .easeInOut(duration:UsageShareMotion.fadeDuration),value:highlighting)
+            .accessibilityHidden(true)
+        }
+        .onChange(of:quickCopy) { enabled in
+            cue?.cancel()
+            highlighting = enabled
+            guard enabled else { cue = nil;return }
+            cue = Task {
+                do { try await Task.sleep(nanoseconds:UsageShareMotion.modeCueDuration) }
+                catch { return }
+                highlighting = false
+                cue = nil
+            }
+        }
+        .onDisappear {
+            cue?.cancel()
+            cue = nil
+            highlighting = false
+        }
     }
 }
 

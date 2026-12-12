@@ -11,6 +11,8 @@ expected = {
     'Contents/Info.plist', 'Contents/MacOS/CodexBuddy',
     'Contents/Resources/AppIcon.icns', 'Contents/Resources/install-update.sh',
     'Contents/Resources/BuddyHead.png',
+    'Contents/Resources/ForecastBuddy.png',
+    'Contents/Resources/PanelBuddy.png',
     'Contents/Resources/BuddyMark.png',
     'Contents/Resources/ActivityCalendar.png',
     'Contents/Resources/Assets.car',

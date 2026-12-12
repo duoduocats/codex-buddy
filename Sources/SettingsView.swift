@@ -2,21 +2,23 @@ import SwiftUI
 import AppKit
 
 enum BuddyPage: String, CaseIterable, Identifiable {
-    case overview, pets, messages, general
+    case menuBar, overview, messages, pets, general
     var id: Self { self }
     var title: String {
         switch self {
+        case .menuBar: return L("顶栏", "Menu Bar")
         case .overview: return L("用量", "Usage")
         case .pets: return L("宠物", "Pets")
-        case .messages: return L("消息", "Messages")
+        case .messages: return L("重置", "Resets")
         case .general: return L("通用", "General")
         }
     }
     var symbol: String {
         switch self {
+        case .menuBar: return "menubar.rectangle"
         case .overview: return "chart.bar.fill"
         case .pets: return "pawprint.fill"
-        case .messages: return "bubble.left.and.bubble.right"
+        case .messages: return "calendar"
         case .general: return "gearshape"
         }
     }
@@ -27,97 +29,109 @@ struct SettingsView: View {
     static let height: CGFloat = 1000
     static let minimumSize = NSSize(width:960,height:540)
     static func preferredHeight(for page: BuddyPage) -> CGFloat {
-        switch page {
-        case .overview: return height
-        case .pets, .messages, .general: return height
-        }
+        height
     }
     static func fittedHeight(for page: BuddyPage,availableHeight: CGFloat) -> CGFloat {
         min(preferredHeight(for:page),max(minimumSize.height,availableHeight-80))
     }
     let model: AppModel
-    var openChallenge: () -> Void = {}
     @StateObject var login = LoginModel()
     var updates: UpdateManager = .shared
     var pets: BuddyPetsController = .shared
     var initialPage: BuddyPage = .overview
-    var initialUsageSubpage: UsageSubpage = .display
+    var initialUsageSubpage: UsageSubpage = .defaultPage
     var trendInteraction: UsageTrendInteraction? = nil
     var previewFramesChanged: ([UsagePreviewAnchor: CGRect]) -> Void = { _ in }
     var pageChanged: (BuddyPage) -> Void = { _ in }
-    @Environment(\.colorScheme) private var colorScheme
-    @StateObject private var preview = UsagePreviewModel()
     @StateObject private var usageNavigation = UsageNavigationState()
     @State private var selection: BuddyPage?
-    @State private var previewHighlight = UsagePreviewHighlight()
     private var page: BuddyPage { selection ?? initialPage }
 
     var body: some View {
         HStack(spacing:0) {
             sidebar
-            Rectangle().fill(colorScheme == .dark ? Color(red:40/255,green:43/255,blue:46/255) : Color.primary.opacity(0.12)).frame(width:1).accessibilityHidden(true)
+            Rectangle().fill(BuddyPalette.hairline).frame(width:1).accessibilityHidden(true)
             SettingsPagesHost(page:page) { item in
                 switch item {
-                case .overview: return AnyView(SettingsUsagePage(model:model,preview:preview,previewHighlight:previewHighlight,previewFramesChanged:previewFramesChanged,navigation:usageNavigation,trendInteraction:trendInteraction))
+                case .menuBar:
+                    return AnyView(SettingsOverviewPage(settings:model.panelSettings,reminders:model.reminders,
+                        previewFramesChanged:previewFramesChanged))
+                case .overview:
+                    return AnyView(SettingsUsagePage(model:model,navigation:usageNavigation,trendInteraction:trendInteraction))
                 case .pets: return AnyView(BuddyPetsPage(controller:pets,updates:updates))
-                case .messages: return AnyView(SettingsMessagesPage(model:model))
-                case .general: return AnyView(SettingsGeneralPage(reminders:model.reminders,login:login,updates:updates,pets:pets,sample:model.isDemonstrating))
+                case .messages: return AnyView(ResetCalendarPage(manager:model.reminders,timeline:model.resetTimeline,sample:model.isDemonstrating))
+                case .general: return AnyView(SettingsGeneralPage(reminders:model.reminders,appearance:model.appearance,login:login,updates:updates,pets:pets,sample:model.isDemonstrating))
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                .background(colorScheme == .dark ? Color(red:24/255,green:26/255,blue:28/255) : Color(nsColor:.windowBackgroundColor))
-        }.font(.system(size:13)).controlSize(.regular)
+                .background(BuddyPalette.canvas)
+        }.buddyInterface()
             .frame(minWidth:Self.minimumSize.width,idealWidth:Self.width,maxWidth:.infinity,
                    minHeight:Self.minimumSize.height,idealHeight:Self.height,maxHeight:.infinity)
-            .onAppear { usageNavigation.configure(initialUsageSubpage);syncUsageVisibility();login.refresh();pets.setVisible(page == .pets) }
+            .onAppear {
+                usageNavigation.configure(initialUsageSubpage)
+                syncUsageVisibility()
+                pets.setVisible(page == .pets)
+            }
             .onDisappear { pets.setVisible(false) }
-            .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in login.refresh() }
-            .onChange(of:page) { syncUsageVisibility();login.refresh();pets.setVisible($0 == .pets);pageChanged($0) }
+            .onChange(of:page) { next in
+                syncUsageVisibility()
+                pets.setVisible(next == .pets)
+                pageChanged(next)
+            }
             .onChange(of:usageNavigation.page) { _ in syncUsageVisibility() }
     }
     private func syncUsageVisibility() { model.setUsageTrendsVisible(page == .overview && usageNavigation.page == .trends) }
     private var sidebar: some View {
-        VStack(alignment:.leading,spacing:0) {
-            SidebarBrand()
-                .frame(maxWidth:.infinity,alignment:.center)
-                .padding(.horizontal,16).padding(.top,40).padding(.bottom,32)
-            VStack(spacing:5) {
+        VStack(spacing: 0) {
+            SidebarBrand().padding(.top, 30).padding(.bottom, 28)
+            VStack(spacing: 6) {
                 ForEach(BuddyPage.allCases) { item in
-                    Button { if page != item { selection = item } } label: {
-                        HStack(spacing:AppLanguage.chinese ? 18 : 10) {
-                            Image(systemName:item.symbol).font(.system(size:18,weight:.medium)).frame(width:20).accessibilityHidden(true)
-                            Text(item.title).lineLimit(1).minimumScaleFactor(0.8).fixedSize(horizontal:false,vertical:true)
-                        }.font(.system(size:AppLanguage.chinese ? 16 : 14,weight:page == item ? .semibold : .medium))
-                            .padding(.horizontal,14).padding(.vertical,14)
-                            .frame(maxWidth:.infinity,alignment:.leading)
-                            .foregroundStyle(page == item ? Color.accentColor : Color.primary)
-                            .background(page == item ? Color.accentColor.opacity(0.12) : Color.clear,in:RoundedRectangle(cornerRadius:8))
-                            .contentShape(RoundedRectangle(cornerRadius:8))
-                    }.buttonStyle(.plain).accessibilityAddTraits(page == item ? .isSelected : [])
-                        .accessibilityIdentifier("buddy-page-"+item.rawValue)
+                    BuddySidebarButton(page: item, selected: page == item) {
+                        if page != item { selection = item }
+                    }
                 }
-            }.padding(.horizontal,9)
-            Spacer(minLength:16)
-        }.frame(width:142).frame(maxHeight:.infinity,alignment:.top)
-            .background(colorScheme == .dark ? Color(red:31/255,green:34/255,blue:37/255) : Color(nsColor:.windowBackgroundColor))
-    }
-
-}
-struct BuddyPageHeading: View {
-    let title: String
-    var detail: String = ""
-    var body: some View {
-        VStack(alignment:.leading,spacing:8) {
-            Text(title).font(.system(size:32,weight:.bold)).accessibilityAddTraits(.isHeader)
-            if !detail.isEmpty {
-                Text(detail).font(.system(size:13)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }
+            }.padding(.horizontal, 12)
+            Spacer(minLength: 14)
         }
+        .frame(width: 164).frame(maxHeight: .infinity)
+        .background(BuddyPalette.navigation)
     }
 }
-struct SettingsGroup<Content:View>: View {
-    @ViewBuilder var content: Content
-    var body: some View { VStack(alignment:.leading,spacing:0) { content }.padding(.vertical,6).frame(maxWidth:.infinity,alignment:.leading) }
+
+private struct BuddySidebarButton: View {
+    let page: BuddyPage
+    let selected: Bool
+    let select: () -> Void
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: 12) {
+                Image(systemName: page.symbol)
+                    .font(.system(size: 16, weight: .medium)).frame(width: 21)
+                    .accessibilityHidden(true)
+                Text(page.title).font(.system(size: 15, weight: selected ? .semibold : .medium))
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).frame(height: 46)
+            .foregroundStyle(selected ? BuddyPalette.accent : BuddyPalette.ink)
+            .background(selected ? BuddyPalette.selection : hovered ? BuddyPalette.hover : .clear,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(alignment: .leading) {
+                if selected { Capsule().fill(BuddyPalette.accent).frame(width: 3, height: 19) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("buddy-page-" + page.rawValue)
+    }
 }
+
 struct SettingsToggleRow: View {
     var title: String
     var detail: String
@@ -133,13 +147,6 @@ struct SettingsToggleRow: View {
         }.frame(minHeight:compact ? 30 : 44)
     }
 }
-private struct SettingsSidebarMaterial: NSViewRepresentable {
-    func makeNSView(context:Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView();view.material = .sidebar;view.blendingMode = .behindWindow;view.state = .followsWindowActiveState
-        return view
-    }
-    func updateNSView(_ view:NSVisualEffectView,context:Context) {}
-}
 struct SettingsSegments: View {
     var labels: [String]
     @Binding var selection: Int
@@ -151,12 +158,12 @@ struct SettingsSegments: View {
                 Button { selection = index } label: {
                     Text(labels[index]).font(.system(size:12,weight:.medium))
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
-                        .foregroundStyle(enabled && selection == index ? Color.white : Color.primary.opacity(enabled ? 1 : 0.35))
-                        .background(selection == index ? (enabled ? Color.blue : Color.primary.opacity(0.08)) : .clear,in:RoundedRectangle(cornerRadius:6))
+                        .foregroundStyle(selection == index ? BuddyPalette.accent : BuddyPalette.secondary)
+                        .background(selection == index ? BuddyPalette.raised : .clear,in:RoundedRectangle(cornerRadius:6))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(selection == index ? .isSelected : [])
             }
-        }.padding(2).background(Color.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:8))
+        }.padding(3).background(BuddyPalette.inset,in:RoundedRectangle(cornerRadius:9)).opacity(enabled ? 1 : 0.5)
             .accessibilityElement(children:.contain).accessibilityLabel(accessibilityLabel)
     }
 }

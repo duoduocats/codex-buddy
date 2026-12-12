@@ -151,33 +151,49 @@ final class ForecastModelFixture: URLProtocol {
         model.reminders.setMessagesEnabled(true)
         precondition(model.challenge.enabled && !model.reminders.resetMessagesEnabled,"Master resumes saved category choices")
         model.reminders.setResetMessagesEnabled(true)
-        precondition(model.resetExpiryWindowDays == 7,"New expiry windows default to seven days")
-        model.resetExpiryWindowDays = 14
-        precondition(AppModel(preferences:preferences,client:client).resetExpiryWindowDays == 14,"Expiry window choice persists")
-        model.resetExpiryWindowDays = 7
-        precondition(model.showUsageShareButton,"Sharing must be visible by default")
-        model.showUsageShareButton = false
-        precondition(!AppModel(preferences:preferences,client:client).showUsageShareButton,"Sharing visibility must persist")
-        model.showUsageShareButton = true
-        precondition(model.menuBarTheme == .duoDuoCat,"Fresh preferences must default to DuoDuoCat")
-        model.menuBarTheme = .duoDuoCat
-        precondition(AppModel(preferences:preferences,client:client).menuBarTheme == .duoDuoCat,"Theme must survive model recreation")
+        precondition(model.panelSettings.resetExpiryWindowDays == 7,"New expiry windows default to seven days")
+        model.panelSettings.resetExpiryWindowDays = 14
+        precondition(AppModel(preferences:preferences,client:client).panelSettings.resetExpiryWindowDays == 14,"Expiry window choice persists")
+        model.panelSettings.resetExpiryWindowDays = 7
+        precondition(model.panelSettings.showUsageShareButton,"Sharing must be visible by default")
+        model.panelSettings.showUsageShareButton = false
+        precondition(!AppModel(preferences:preferences,client:client).panelSettings.showUsageShareButton,"Sharing visibility must persist")
+        model.panelSettings.showUsageShareButton = true
+        precondition(model.panelSettings.showWeeklyShareButton && !model.panelSettings.quickUsageShare,"Weekly sharing is available with the usual share menu by default")
+        model.panelSettings.showWeeklyShareButton = false
+        model.panelSettings.quickUsageShare = true
+        let sharePreferences = AppModel(preferences:preferences,client:client)
+        precondition(!sharePreferences.panelSettings.showWeeklyShareButton && sharePreferences.panelSettings.showUsageShareButton && sharePreferences.panelSettings.quickUsageShare,
+                     "The two share buttons and direct-copy preference persist independently")
+        model.panelSettings.showWeeklyShareButton = true
+        model.panelSettings.quickUsageShare = false
+        precondition(model.panelSettings.menuBarTheme == .duoDuoCat,"Fresh preferences must default to DuoDuoCat")
+        model.panelSettings.menuBarTheme = .duoDuoCat
+        precondition(AppModel(preferences:preferences,client:client).panelSettings.menuBarTheme == .duoDuoCat,"Theme must survive model recreation")
         preferences.set("unknown-theme",forKey:"menuBarTheme")
-        precondition(AppModel(preferences:preferences,client:client).menuBarTheme == .duoDuoCat,"Unknown stored theme must fall back to the default")
-        model.menuBarTheme = .ring
-        precondition(AppModel(preferences:preferences,client:client).menuBarTheme == .ring,"Existing Ring choice must survive the new default")
-        precondition(!model.menuShowsPercentage,"Fresh preferences must display time")
-        model.menuShowsPercentage = true
-        precondition(AppModel(preferences:preferences,client:client).menuShowsPercentage,"Menu mode must survive model recreation")
-        model.menuShowsPercentage = false
+        precondition(AppModel(preferences:preferences,client:client).panelSettings.menuBarTheme == .duoDuoCat,"Unknown stored theme must fall back to the default")
+        model.panelSettings.menuBarTheme = .ring
+        precondition(AppModel(preferences:preferences,client:client).panelSettings.menuBarTheme == .ring,"Existing Ring choice must survive the new default")
+        precondition(!model.panelSettings.menuShowsPercentage,"Fresh preferences must display time")
+        model.panelSettings.menuShowsPercentage = true
+        precondition(AppModel(preferences:preferences,client:client).panelSettings.menuShowsPercentage,"Menu mode must survive model recreation")
+        model.panelSettings.menuShowsPercentage = false
         precondition(!preferences.bool(forKey:"menuShowsPercentage"))
-        precondition(model.showDailyTokenUsage,"Fresh preferences must show the lower usage section")
-        model.showDailyTokenUsage = false
-        precondition(!AppModel(preferences:preferences,client:client).showDailyTokenUsage,"Usage visibility must survive model recreation")
+        precondition(model.panelSettings.showDailyTokenUsage,"Fresh preferences must show the lower usage section")
+        precondition(model.panelSettings.dailyTokenRange == .days14,"Daily chart keeps the original default range")
+        model.panelSettings.dailyTokenRange = .days30
+        precondition(AppModel(preferences:preferences,client:client).panelSettings.dailyTokenRange == .days30,
+                     "The daily chart range is restored from settings")
+        preferences.set(21,forKey:"dailyTokenRange")
+        precondition(AppModel(preferences:preferences,client:client).panelSettings.dailyTokenRange == .days14,
+                     "Unsupported stored ranges fall back to fourteen days")
+        model.panelSettings.dailyTokenRange = .days14
+        model.panelSettings.showDailyTokenUsage = false
+        precondition(!AppModel(preferences:preferences,client:client).panelSettings.showDailyTokenUsage,"Usage visibility must survive model recreation")
         model.setPanelVisible(true);model.refresh();await wait(model)
         precondition(ModelFixture.statisticsRequests == 0,"Disabled usage must not query stats, including manual refresh")
         model.setPanelVisible(false)
-        model.showDailyTokenUsage = true
+        model.panelSettings.showDailyTokenUsage = true
         model.refresh(includeStatistics:false)
         await wait(model)
         precondition(ModelFixture.statisticsRequests == 0,"Closed panel must not query statistics")
@@ -199,7 +215,7 @@ final class ForecastModelFixture: URLProtocol {
         model.refresh();await wait(model)
         precondition(ModelFixture.statisticsRequests == count,"Manual quota refresh with panel closed must not fetch stats")
         ModelFixture.statisticsStatus = 200
-        model.showDailyTokenUsage = false;model.setPanelVisible(true);model.refresh();await wait(model)
+        model.panelSettings.showDailyTokenUsage = false;model.setPanelVisible(true);model.refresh();await wait(model)
         precondition(ModelFixture.statisticsRequests == count,"Disabled usage must keep cached stats without querying")
         precondition(model.window?.remaining == 90 && model.statistics?.lifetimeTokens == 1000,"Hiding stats must preserve quota and cached values")
         preferences.set(true,forKey:"showDailyTokenUsage")
@@ -210,29 +226,29 @@ final class ForecastModelFixture: URLProtocol {
         let demo = AppModel(preferences:MemoryPreferences(),client:client)
         demo.useDemo();demo.setPanelVisible(true);demo.refresh()
         precondition(ModelFixture.statisticsRequests == updatedCount,"Demo screenshots must never query real services")
-        precondition(ModelFixture.resetRequests == 0 && !model.showResetDetails,"Existing UI must not query optional reset details")
-        model.showResetDetails = true;await wait(model)
+        precondition(ModelFixture.resetRequests == 0 && !model.panelSettings.showResetDetails,"Existing UI must not query optional reset details")
+        model.panelSettings.showResetDetails = true;await wait(model)
         precondition(ModelFixture.resetRequests == 1 && model.resetCreditDetails?.credits.count == 1)
-        model.resetDetailsOnlySoonest = true
+        model.panelSettings.resetDetailsOnlySoonest = true
         let persisted = AppModel(preferences:preferences,client:client)
-        precondition(persisted.showResetDetails && persisted.resetDetailsOnlySoonest,"Reset detail choices must survive restart")
+        precondition(persisted.panelSettings.showResetDetails && persisted.panelSettings.resetDetailsOnlySoonest,"Reset detail choices must survive restart")
         model.setPanelVisible(false);model.refresh();await wait(model)
         precondition(ModelFixture.resetRequests == 1,"Closed panel must not fetch reset details")
         model.setPanelVisible(true);await wait(model)
         precondition(ModelFixture.resetRequests == 1,"Reopening must reuse recent reset detail data")
-        model.resetDetailsOnlySoonest = false
+        model.panelSettings.resetDetailsOnlySoonest = false
         precondition(ModelFixture.resetRequests == 1,"Changing display range must not request more data")
-        model.resetExpiryWindowDays = 14
+        model.panelSettings.resetExpiryWindowDays = 14
         precondition(ModelFixture.resetRequests == 1,"Changing expiry days must not request more data")
         ModelFixture.resetStatus = 503
         model.refresh();await wait(model)
         precondition(model.resetCreditDetails?.credits.count == 1 && model.resetCreditsError != nil && model.error == nil,
                      "Detail failure must retain expiry data and leave quota intact")
         let resetCount = ModelFixture.resetRequests
-        model.showResetDetails = false;model.refresh();await wait(model)
+        model.panelSettings.showResetDetails = false;model.refresh();await wait(model)
         precondition(ModelFixture.resetRequests == resetCount,"Disabled details must not query the service")
         ModelFixture.resetStatus = 200
-        model.showResetDetails = true;model.useDemo();model.refresh();await wait(model)
+        model.panelSettings.showResetDetails = true;model.useDemo();model.refresh();await wait(model)
         precondition(ModelFixture.resetRequests <= resetCount+1 && model.resetCreditDetails?.credits.count == 2,
                      "Switching to demo must cancel any real detail request and retain synthetic data")
         await testUsageTrendsVisibility(client:client,configuration:configuration)
@@ -265,7 +281,7 @@ final class ForecastModelFixture: URLProtocol {
                      "Repeated entry and refresh while a statistics request is in flight must remain single-flight")
         precondition(ModelFixture.quotaRequests == originalQuotaRequests && ModelFixture.resetRequests == originalResetRequests,
                      "Trends entry and refresh must query only statistics")
-        precondition(!trends.showDailyTokenUsage && !preferences.bool(forKey:"showDailyTokenUsage"),
+        precondition(!trends.panelSettings.showDailyTokenUsage && !preferences.bool(forKey:"showDailyTokenUsage"),
                      "Opening trends must preserve the disabled popover chart preference")
 
         trends.setUsageTrendsVisible(false);trends.setUsageTrendsVisible(true);await wait(trends)
@@ -289,11 +305,11 @@ final class ForecastModelFixture: URLProtocol {
         precondition(ModelFixture.statisticsRequests == visibleStatisticsRequests,"Closing or minimizing the main window must suppress subsequent trends refresh requests")
         trends.setMainWindowVisible(true);await wait(trends)
         precondition(ModelFixture.statisticsRequests == visibleStatisticsRequests,"Restoring a window must still honor the statistics cache")
-        trends.showDailyTokenUsage = true;trends.showDailyTokenUsage = false
+        trends.panelSettings.showDailyTokenUsage = true;trends.panelSettings.showDailyTokenUsage = false
         trends.refreshUsageTrends();await wait(trends)
         precondition(ModelFixture.statisticsRequests == visibleStatisticsRequests+1,
                      "Turning off the tiny popover chart must leave the visible trends page able to refresh")
-        trends.setMainWindowVisible(false);trends.showDailyTokenUsage = true;trends.setPanelVisible(true)
+        trends.setMainWindowVisible(false);trends.panelSettings.showDailyTokenUsage = true;trends.setPanelVisible(true)
         trends.refresh();await wait(trends)
         precondition(ModelFixture.statisticsRequests == visibleStatisticsRequests+2,
                      "A visible popover chart must continue to refresh independently of main-window visibility")

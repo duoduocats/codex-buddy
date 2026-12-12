@@ -105,7 +105,7 @@ extension ResetNotificationDelivering {
         value.setActionHandler { [weak self] action in self?.handle(action) }
         return value
     }
-    private var document: ResetAnnouncementDocument?
+    @Published private var document: ResetAnnouncementDocument?
     private var activityEvents: [ResetAnnouncement] = []
     private var activityLiveIDs: Set<String> = []
     private var selectedEvents: [ResetAnnouncement] {
@@ -215,7 +215,6 @@ extension ResetNotificationDelivering {
                                   event.revision != previous.revision || event == previous else { throw ResetAnnouncementFailure.invalid }
                         }
                     }
-                    objectWillChange.send()
                     document = value;etag = ResetAnnouncementClient.validETag(newETag)
                     preferences.set(data,forKey:Self.preferencePrefix+"cache")
                     preferences.set(etag,forKey:Self.preferencePrefix+"etag")
@@ -359,6 +358,16 @@ extension ResetNotificationDelivering {
     func dismissPanelMessage(_ id: String) { panelDismissed.insert(id) }
     // The main window shows retained history, including expired and temporarily hidden rows.
     // Reception and category choices still apply; this accessor never fetches or sends notifications.
+    var resetCalendarRecords: [ResetAnnouncement] { acceptsResetMessages ? document?.events ?? [] : [] }
+    var resetCalendarRecordUpdates: AnyPublisher<[ResetAnnouncement], Never> {
+        $document.combineLatest($messagesEnabled, $resetMessagesEnabled)
+            .map { document, messages, resets in messages && resets ? document?.events ?? [] : [] }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+    var hasResetDocument: Bool { document != nil }
+    var resetFetchFailed: Bool { failures > 0 }
+
     func recentMessages() -> [ResetAnnouncement] {
         selectedEvents.sorted { $0.publishedAt != $1.publishedAt ? $0.publishedAt > $1.publishedAt : $0.id < $1.id }
     }

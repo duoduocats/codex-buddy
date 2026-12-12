@@ -12,6 +12,11 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
 // Forecast navigation and scenarios are local to this page. Choosing a window
 // or an extra reset never changes the menu-bar quota selection or real quota.
 @MainActor final class UsageForecastPresentation: ObservableObject {
+    struct AnnouncedReset: Equatable {
+        let date: Date
+        let isApproximate: Bool
+    }
+
     @Published private(set) var snapshot: UsageForecastSnapshot
     @Published private(set) var selectedWindowID: String?
     @Published private(set) var now: Date
@@ -26,11 +31,12 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
     @Published var extraResetEnabled = false {
         didSet {
             guard oldValue != extraResetEnabled else { return }
-            if extraResetEnabled && extraResetDate <= now { extraResetDate = suggestedExtraDate }
+            if extraResetEnabled { updateAnnouncedReset() }
             rebuild()
         }
     }
-    @Published var extraResetDate: Date { didSet { if oldValue != extraResetDate { rebuild() } } }
+    @Published private(set) var extraResetDate: Date
+    @Published private(set) var announcedReset: AnnouncedReset?
     let model: AppModel
     let sample: Bool
     private var usage: UsageResponse?
@@ -38,6 +44,8 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
     private var updated: Date?
     private var identity: String?
     private var explicitWindowSelection = false
+    private var manualExtraDate = false
+    private var nextGlobalReset: ResetCalendarEvent?
     private var clockKey: String
     private var subscriptions = Set<AnyCancellable>()
 
@@ -45,12 +53,14 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
         self.model=model;sample=model.isDemonstrating;now=model.now;refreshing=model.refreshing;quotaError=model.error != nil
         usage=model.usage;observations=model.forecastObservations;updated=model.forecastUpdated;identity=model.forecastIdentity
         let initial=UsageForecastSnapshot(usage:model.usage,observations:model.forecastObservations,
-            updated:model.forecastUpdated,now:model.now)
+            updated:model.forecastUpdated,now:model.now,purpose:.display)
         snapshot=initial;selectedWindowID=Self.preferredWindow(initial)?.id
         let reset=Self.preferredWindow(initial)?.resetDate
         extraResetDate=reset.map { model.now.addingTimeInterval(min(28*86400,max(60,$0.timeIntervalSince(model.now)/2))) }
             ?? model.now.addingTimeInterval(3*3600)
-        if sample,let selected=model.demoForecastExtraDate { extraResetDate=selected;extraResetEnabled=true }
+        if sample,let selected=model.demoForecastExtraDate {
+            extraResetDate=selected;manualExtraDate=true;extraResetEnabled=true
+        }
         clockKey=Self.key(model.now)
         rebuildComparison();rebuildEvaluation()
         model.$usage.combineLatest(model.$forecastObservations,model.$forecastUpdated)
@@ -62,7 +72,8 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
             }.store(in:&subscriptions)
         model.$forecastIdentity.removeDuplicates().sink { [weak self] value in
             guard let self,self.identity != value else { return }
-            self.identity=value;self.explicitWindowSelection=false;self.extraResetEnabled=false;self.rebuild()
+            self.identity=value;self.explicitWindowSelection=false;self.manualExtraDate=false
+            self.extraResetEnabled=false;self.updateAnnouncedReset();self.rebuild()
         }.store(in:&subscriptions)
         model.$error.removeDuplicates().sink { [weak self] value in
             guard let self else { return };self.quotaError=value != nil;self.rebuildComparison()
@@ -73,7 +84,14 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
             guard let self else { return }
             let key=Self.key(value)
             guard key != self.clockKey else { return }
-            self.clockKey=key;self.now=value;self.rebuild()
+            self.clockKey=key;self.now=value;self.updateAnnouncedReset();self.rebuild()
+        }.store(in:&subscriptions)
+        model.resetTimeline.$snapshot.sink { [weak self] timeline in
+            guard let self else { return }
+            self.nextGlobalReset = timeline.schedule.nextGlobalTimedReset
+            let previousDate=self.extraResetDate
+            self.updateAnnouncedReset()
+            if self.simulated && previousDate != self.extraResetDate { self.rebuild() }
         }.store(in:&subscriptions)
     }
     var window: UsageForecastWindow? { snapshot.windows.first(where: { $0.id == selectedWindowID }) ?? Self.preferredWindow(snapshot) }
@@ -162,6 +180,41 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
         explicitWindowSelection=true;selectedWindowID=id;rebuildComparison();rebuildEvaluation()
     }
     func refresh() { model.refresh(includeStatistics:false) }
+    var maximumExtraResetDate: Date { now.addingTimeInterval(28 * 86_400) }
+
+    func selectExtraResetDate(_ date: Date) {
+        guard date > now, date <= maximumExtraResetDate else { return }
+        manualExtraDate = true
+        guard extraResetDate != date else { return }
+        extraResetDate = date
+        rebuild()
+    }
+
+    func useAnnouncedReset() {
+        guard announcedReset != nil else { return }
+        manualExtraDate = false
+        if extraResetEnabled {
+            updateAnnouncedReset()
+            rebuild()
+        } else {
+            extraResetEnabled = true
+        }
+    }
+
+    private func updateAnnouncedReset() {
+        let previous = announcedReset
+        let next = nextGlobalReset.flatMap { event in
+            event.clockTime.flatMap { date in
+                date > now && date <= maximumExtraResetDate ? AnnouncedReset(date: date, isApproximate: event.estimatedTime != nil) : nil
+            }
+        }
+        if announcedReset != next { announcedReset = next }
+        if extraResetDate <= now { manualExtraDate = false }
+        guard !manualExtraDate else { return }
+        let date = next?.date ?? (previous != nil || extraResetDate <= now ? suggestedExtraDate : extraResetDate)
+        if date != extraResetDate { extraResetDate = date }
+    }
+
     private var suggestedExtraDate: Date {
         guard let reset=window?.resetDate,reset > now else { return now.addingTimeInterval(3*3600) }
         return now.addingTimeInterval(min(28*86400,max(60,reset.timeIntervalSince(now)/2)))
@@ -174,7 +227,7 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
     }
     private func rebuild() {
         snapshot=UsageForecastSnapshot(usage:usage,observations:observations,updated:updated,now:now,
-            extraResetDate:simulated ? extraResetDate : nil)
+            extraResetDate:simulated ? extraResetDate : nil,purpose:.display)
         if !explicitWindowSelection || !snapshot.windows.contains(where: { $0.id == selectedWindowID }) {
             selectedWindowID=Self.preferredWindow(snapshot)?.id
         }
@@ -187,6 +240,55 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
     }
     var baselineSafePercentPerHour: Double? { comparison?.normalSafePercentPerHour }
     var scenarioSafePercentPerHour: Double? { comparison?.preExtraSafePercentPerHour }
+    // Keep the factual deadline and regular estimate independent of the
+    // simulation. A budget drawn down to zero is not an exhaustion forecast.
+    var regularReset: Date? {
+        guard let reset = window?.resetDate, reset > now else { return nil }
+        return reset
+    }
+
+    var expectedExhaustion: Date? {
+        guard !waitingForUpdate, let comparison,
+              comparison.projectionBasis == .measured || comparison.projectionBasis == .provisional,
+              let date = comparison.baselineExhaustionDate, let reset = regularReset,
+              date > now, date < reset else { return nil }
+        return date
+    }
+
+    var rateUsedForEstimate: Double? {
+        guard !waitingForUpdate, let window, window.remainingPercent > 0 else { return nil }
+        switch comparison?.projectionBasis {
+        case .measured: return window.observedPercentPerHour
+        case .provisional: return window.provisionalPercentPerHour
+        default: return nil
+        }
+    }
+
+    var paceSummary: String? {
+        guard let rate = rateUsedForEstimate, let readings = window?.observations,
+              let start = readings.first?.observedAt, let end = readings.last?.observedAt else { return nil }
+        let minutes = Int((end.timeIntervalSince(start)/60).rounded())
+        let hours = minutes / 60, rest = minutes % 60
+        let span = rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
+        let chineseSpan = rest == 0 ? "\(hours) 小时" : "\(hours) 小时 \(rest) 分"
+        let formatted = UsageForecastFormat.rate(rate)
+        return L("近 \(chineseSpan) · 平均 \(formatted) / 小时", "Last \(span) · \(formatted) / hr")
+    }
+
+    var estimateNeedsRefresh: Bool {
+        guard rateUsedForEstimate != nil, let date = comparison?.baselineExhaustionDate else { return false }
+        return date <= now
+    }
+
+    var exhaustionStatus: String {
+        if waitingForUpdate || estimateNeedsRefresh { return L("等待更新", "Awaiting update") }
+        if window?.state == .exhausted { return L("已用尽", "Used up") }
+        if comparison?.projectionBasis == .budget { return L("观察中", "Observing") }
+        if regularReset != nil && (comparison?.projectionBasis == .measured || comparison?.projectionBasis == .provisional) {
+            return L("可用到重置", "Lasts until reset")
+        }
+        return headline
+    }
     var curveTitle:String {
         switch comparison?.projectionBasis {
         case .measured:return L("速度预测", "Pace forecast")
@@ -210,12 +312,13 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
         return headline
     }
     var baselineDetail: String {
-        if waitingForUpdate { return L("更新用量后再估计", "Estimate after usage updates") }
-        if comparison?.projectionBasis == .budget {return L("参考节奏，并非实际消耗预测", "Reference pace, not observed demand")}
+        if waitingForUpdate || estimateNeedsRefresh { return L("更新用量后再估计", "Estimate after usage updates") }
+        if window?.state == .exhausted { return L("等待下次常规重置", "Waiting for the regular reset") }
+        if let paceSummary { return paceSummary }
+        if comparison?.projectionBasis == .budget {return L("按重置时间分配剩余额度", "Budget based on time until reset")}
         if comparison?.projectionBasis == .provisional {return L("依据已记录用量初步估计", "Early estimate from recorded usage")}
         if comparison?.baselineExhaustionDate != nil { return L("预计降至 0%", "Estimated to reach 0%") }
         if window?.state == .ready { return L("按当前使用节奏", "At the current pace") }
-        if window?.state == .exhausted { return L("等待下次常规重置", "Waiting for the regular reset") }
         return L("继续观察用量变化", "Observing usage changes")
     }
     var extraHeadline: String {
@@ -277,6 +380,12 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
     }
     static func date(_ date: Date) -> String { dateFormatter("MMMdjmm").string(from:date) }
     static func day(_ date:Date)->String {dateFormatter("MMMd").string(from:date)}
+    static func weekday(_ date: Date) -> String {
+        if AppLanguage.chinese {
+            return day(date) + "（" + dateFormatter("EEE").string(from:date) + "）"
+        }
+        return dateFormatter("MMMEd").string(from:date)
+    }
     static func time(_ date: Date) -> String { dateFormatter("jmm").string(from:date) }
     static func number(_ value: Double?,digits: Int = 1) -> String {
         guard let value,value.isFinite else { return "—" }
@@ -290,6 +399,11 @@ struct UsageForecastHistoryRow: Identifiable, Equatable {
     static func percent(_ value: Double?,digits: Int = 1) -> String {
         guard let value,value.isFinite else { return "—" }
         return number(value,digits:digits)+"%"
+    }
+    static func rate(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        if value > 0, value < 0.01 { return "<" + percent(0.01,digits:2) }
+        return percent(value,digits:value < 1 ? 2 : 1)
     }
     static func pace(_ value: Double?,approximate: Bool = false) -> String {
         guard let value,value.isFinite else { return "—" }

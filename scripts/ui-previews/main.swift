@@ -26,9 +26,8 @@ struct Overview: View {
             }.padding(.horizontal,30).frame(height:34)
                 .background(Color(nsColor:.windowBackgroundColor).opacity(dark ? 0.9 : 0.8))
             UsageView(model:model,settings:{})
-                .background(Color(nsColor:.windowBackgroundColor).opacity(dark ? 0.94 : 0.92),in:RoundedRectangle(cornerRadius:26,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:26,style:.continuous).stroke(Color.primary.opacity(0.09),lineWidth:0.5))
-                .shadow(color:.black.opacity(dark ? 0.25 : 0.12),radius:12,x:0,y:8)
+                .clipShape(RoundedRectangle(cornerRadius:26,style:.continuous))
+                .background { PanelPreviewSurface() }
                 .padding(.top,1).padding(.horizontal,20)
             Spacer().frame(height:22)
         }.frame(width:420)
@@ -79,17 +78,32 @@ struct Themes:View {
         let model=AppModel(preferences:preferences,client:UsageClient(credentialProvider:{fatalError("Screenshots cannot access credentials")}))
         model.useDemo()
         var calendar=Calendar(identifier:.gregorian);calendar.timeZone = .autoupdatingCurrent
-        let now=calendar.date(from:DateComponents(year:2026,month:10,day:args.contains("--forecast") && !args.contains("--forecast-reference") ? 12 : args.contains("--trends") || args.contains("--forecast") || args.contains("--general") ? 11 : args.contains("--settings") ? 9 : 6,hour:args.contains("--forecast") || args.contains("--fidelity-reference") ? 12 : args.contains("--trends") || args.contains("--general") ? 0 : args.contains("--settings") ? 21 : 12,minute:args.contains("--forecast") ? 5 : args.contains("--fidelity-reference") ? 0 : args.contains("--trends") || args.contains("--general") ? 5 : 0))!
+        var now=calendar.date(from:DateComponents(year:2026,month:10,day:args.contains("--forecast") && !args.contains("--forecast-reference") ? 12 : args.contains("--trends") || args.contains("--forecast") || args.contains("--general") ? 11 : args.contains("--settings") ? 9 : 6,hour:args.contains("--forecast") || args.contains("--fidelity-reference") ? 12 : args.contains("--trends") || args.contains("--general") ? 0 : args.contains("--settings") ? 21 : 12,minute:args.contains("--forecast") ? 5 : args.contains("--fidelity-reference") ? 0 : args.contains("--trends") || args.contains("--general") ? 5 : 0))!
+        if args.contains("--reset-calendar-sample") {
+            func date(_ day:Int,_ hour:Int,_ minute:Int=0) -> Date {
+                calendar.date(from:DateComponents(year:2026,month:12,day:day,hour:hour,minute:minute))!
+            }
+            now=date(1,12)
+            func plan(_ kind:ResetCalendarKind,_ id:String,_ date:Date,_ description:ResetLocalizedText) -> ResetAnnouncement {
+                ResetAnnouncement(id:id,revision:1,type:"message",scheduledAt:date,publishedAt:calendar.startOfDay(for:now).addingTimeInterval(9*3600+40*60),
+                    expiresAt:date.addingTimeInterval(86400),titleText:description,bodyText:description,
+                    sourceURL:URL(string:"https://openai.com/news/"),calendarKind:kind)
+            }
+            model.reminders.useDemo(now:now,messages:[
+                plan(.bankedReset,"sample-credit",date(3,18),.init(zh:"预计 12 月 3 日发放重置券。",en:"Reset credits are scheduled for December 3.")),
+                plan(.quotaReset,"sample-reset",date(5,10),.init(zh:"预计 12 月 5 日恢复额度。",en:"A quota reset is scheduled for December 5."))
+            ])
+        }
         model.now=now;model.updated=now;model.statisticsUpdated=now
         model.usage=UsageResponse(rateLimits:LimitBucket(limitId:"codex",limitName:nil,primary:LimitWindow(usedPercent:32,windowDurationMins:10080,resetsAt:now.addingTimeInterval(396000).timeIntervalSince1970),secondary:nil,planType:"test"),rateLimitsByLimitId:nil,rateLimitResetCredits:ResetCredits(availableCount:3))
-        model.statistics = .demo(now:now);model.menuBarTheme = .duoDuoCat
-        model.menuShowsPercentage = args.contains("--percentage")
+        model.statistics = .demo(now:now);model.panelSettings.menuBarTheme = .duoDuoCat
+        model.panelSettings.menuShowsPercentage = args.contains("--percentage")
         model.challenge.useDemo(now:now)
         if args.contains("--feed-fixtures") {
             let document = try! TiboChallengeDocument.decode(Data(contentsOf:repository.appendingPathComponent("announcements/tibo-28.json")))
             model.challenge.useDemo(now:now,document:document)
         }
-        model.showResetDetails = true;model.resetDetailsOnlySoonest = true;model.resetExpiryWindowDays = 7
+        model.panelSettings.showResetDetails = true;model.panelSettings.resetDetailsOnlySoonest = true;model.panelSettings.resetExpiryWindowDays = 7
         model.resetCreditDetails = .init(availableCount:3,credits:[
             .init(expiresAt:now.addingTimeInterval(2*86_400)),
             .init(expiresAt:now.addingTimeInterval(5*86_400)),
@@ -150,9 +164,14 @@ struct Themes:View {
         let root:AnyView
         if args.contains("--challenge") { root=AnyView(TiboChallengeView(manager:model.challenge).environment(\.colorScheme,dark ? .dark : .light).frame(width:args.contains("--minimum") ? 780 : 960,height:args.contains("--minimum") ? 600 : 760)) }
         else if args.contains("--settings") {
-            let page: BuddyPage = args.contains("--pets") ? .pets : args.contains("--messages") || args.contains("--activities") ? .messages : args.contains("--general") || args.contains("--about") ? .general : .overview
+            let page: BuddyPage
+            if args.contains("--pets") { page = .pets }
+            else if args.contains("--messages") || args.contains("--activities") { page = .messages }
+            else if args.contains("--general") || args.contains("--about") { page = .general }
+            else if args.contains("--forecast") || args.contains("--trends") { page = .overview }
+            else { page = .menuBar }
             if args.contains("--no-messages") { model.reminders.setMessagesEnabled(false) }
-            model.showResetDetails = args.contains("--details")
+            model.panelSettings.showResetDetails = args.contains("--details")
             if args.contains("--history") { model.now = model.challenge.document.end;model.challenge.useDemo(now:model.now,document:model.challenge.document) }
             let updatePreferences = UsagePreviewPreferences()
             if page == .general { updatePreferences.set(now,forKey:"updates.lastSuccessfulCheck") }
@@ -179,7 +198,7 @@ struct Themes:View {
                 self.petStore=store;return store
             })
             root=AnyView(SettingsView(model:model,login:LoginModel(preview:true),updates:previewUpdates,pets:controller,
-                initialPage:page,initialUsageSubpage:args.contains("--forecast") ? .forecast : args.contains("--trends") ? .trends : .display,
+                initialPage:page,initialUsageSubpage:args.contains("--trends") && !args.contains("--forecast") ? .trends : .defaultPage,
                 trendInteraction:args.contains("--hover-fixture") ? syntheticHover() : nil).environment(\.colorScheme,dark ? .dark : .light)
                 .frame(width:args.contains("--minimum") ? SettingsView.minimumSize.width : SettingsView.width,
                        height:args.contains("--minimum") ? SettingsView.minimumSize.height : SettingsView.preferredHeight(for:page)))

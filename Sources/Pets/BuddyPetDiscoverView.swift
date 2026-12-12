@@ -10,7 +10,7 @@ struct PetTileImage: View {
         let image=(loaded?.key == key ? loaded?.image:nil) ?? store.cachedThumbnail(for:theme)
         Group {
             if let image { Image(nsImage:image).resizable().scaledToFit().padding(5) }
-            else { PetStoreMark(size:44) }
+            else { PetStoreMark(size:44).opacity(0.45) }
         }.accessibilityHidden(true).task(id:key) {
             if let image=await store.thumbnail(for:theme),!Task.isCancelled { loaded=(key,image) }
         }
@@ -28,7 +28,7 @@ struct BuddyPetDiscoverView:View {
     // Tag filtering is temporarily unavailable; retained selections must not hide pets.
     private var request: PetSearchRequest { .init(revision:store.searchRevision,query:search,sourceID:sourceFilter,byInstalls:sortByInstalls,favoritesOnly:favoritesOnly,tagRevision:store.tagStore?.revision ?? "") }
     var body:some View {
-        LazyVStack(alignment:.leading,spacing:12) {
+        LazyVStack(alignment:.leading,spacing:16) {
             controls
             if results.themes.isEmpty {
                 VStack(spacing:12) {
@@ -39,11 +39,13 @@ struct BuddyPetDiscoverView:View {
                         .font(.system(size:12)).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity).padding(.vertical,72)
             } else {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:260),spacing:16)],alignment:.leading,spacing:16) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:218,maximum:315),spacing:16)],alignment:.leading,spacing:16) {
                     ForEach(Array(results.themes.prefix(visibleCount))) { theme in PetStoreCard(theme:theme,store:store) }
                 }
                 if visibleCount < results.themes.count {
-                    Color.clear.frame(height:1).onAppear { visibleCount += 60 }.accessibilityHidden(true)
+                    Color.clear.frame(height:1).id(visibleCount)
+                        .onAppear { visibleCount = min(results.themes.count, visibleCount + 60) }
+                        .accessibilityHidden(true)
                 }
             }
         }.onChange(of:request) { _ in visibleCount=60 }
@@ -54,21 +56,17 @@ struct BuddyPetDiscoverView:View {
     }
     private var controls:some View {
         VStack(alignment:.leading,spacing:8) {
-            ViewThatFits(in:.horizontal) {
-            HStack(spacing:12) {
-                PetSourcePicker(sources:store.sources,selection:$sourceFilter)
-                    .padding(.horizontal,10).frame(width:220,height:36)
-                    .background(Color.primary.opacity(0.03),in:RoundedRectangle(cornerRadius:9))
-                    .overlay(RoundedRectangle(cornerRadius:9).stroke(Color.primary.opacity(0.12),lineWidth:0.7))
+            HStack(spacing: 12) {
+                PetSourcePicker(sources:store.sources, selection:$sourceFilter)
+                    .frame(width:220,height:36)
+                if !store.loading {
+                    Text(L("\(results.themes.count.formatted()) 个主题", "\(results.themes.count.formatted()) themes"))
+                        .font(BuddyLayout.caption).foregroundStyle(BuddyPalette.secondary).monospacedDigit()
+                }
                 Spacer(minLength:8)
-                SettingsSegments(labels:[L("名称", "Name"),L("热度", "Popular")],selection:Binding(
-                    get:{sortByInstalls ? 1 : 0},set:{sortByInstalls = $0 == 1}),accessibilityLabel:L("排序", "Sort"))
-                    .frame(width:190,height:36)
-
-            }.frame(minHeight:30)
-            VStack(alignment:.leading,spacing:10) {
-                HStack { PetSourcePicker(sources:store.sources,selection:$sourceFilter).frame(width:220,height:36);Spacer();SettingsSegments(labels:[L("名称","Name"),L("热度","Popular")],selection:Binding(get:{sortByInstalls ? 1:0},set:{sortByInstalls=$0==1}),accessibilityLabel:L("排序","Sort")).frame(width:190,height:36) }
-            }
+                SettingsSegments(labels:[L("名称","Name"),L("热度","Popular")],selection:Binding(
+                    get:{sortByInstalls ? 1 : 0},set:{sortByInstalls = $0 == 1}),accessibilityLabel:L("排序","Sort"))
+                    .frame(width:174,height:36)
             }
             if !store.sourceErrors.isEmpty || (!store.loading && !store.cachedSources.isEmpty) {
                 Label(L("部分来源未更新，可在来源页重试。", "Some sources could not update. Retry in Sources."),systemImage:"wifi.exclamationmark")
@@ -128,39 +126,62 @@ struct PetFavoriteButton:View {
         Button { store.toggleFavorite(theme) } label:{
             Image(systemName:store.isFavorite(theme) ? "bookmark.fill" : "bookmark")
                 .font(.system(size:13,weight:.medium)).frame(width:32,height:32).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(.primary)
+        }.buttonStyle(.plain)
+            .foregroundStyle(store.isFavorite(theme) ? BuddyPalette.accent : BuddyPalette.secondary)
             .help(store.isFavorite(theme) ? L("取消本地收藏", "Remove local favorite") : L("收藏到这台 Mac", "Save on this Mac"))
             .accessibilityLabel(store.isFavorite(theme) ? L("取消收藏 \(theme.name)", "Unsave \(theme.name)") : L("收藏 \(theme.name)", "Save \(theme.name)"))
     }
 }
 
-private struct PetStoreCard:View {
-    let theme:PetTheme
-    @ObservedObject var store:ThemeStoreModel
-    @State private var hovering=false
-    var body:some View {
-        ZStack(alignment:.topTrailing) {
-            Button { store.select(theme) } label:{
-                VStack(alignment:.leading,spacing:9) {
-                    PetTileImage(theme:theme,store:store).frame(maxWidth:.infinity).frame(height:132)
-                    VStack(alignment:.leading,spacing:3) {
-                        HStack(spacing:6) {
+private struct PetStoreCard: View {
+    let theme: PetTheme
+    @ObservedObject var store: ThemeStoreModel
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let tags = store.tagStore?.tags(for:theme).prefix(3) ?? []
+        let shape = RoundedRectangle(cornerRadius: BuddyLayout.radius, style: .continuous)
+        ZStack(alignment: .topTrailing) {
+            Button { store.select(theme) } label: {
+                VStack(alignment: .leading, spacing: 12) {
+                    PetTileImage(theme:theme, store:store)
+                        .padding(10).frame(maxWidth:.infinity).frame(height:142)
+                        .background(hovering ? BuddyPalette.selection : BuddyPalette.inset,
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
                             Text(theme.name).font(.system(size:15,weight:.semibold)).lineLimit(1)
-                            Spacer(minLength:0)
-                            if store.isInstalled(theme) { Label(L("已安装", "Installed"),systemImage:"checkmark.circle.fill").font(.system(size:11)).foregroundStyle(Color.accentColor) }
+                            Spacer(minLength: 0)
+                            if store.isInstalled(theme) {
+                                Image(systemName:"checkmark.circle.fill").foregroundStyle(BuddyPalette.positive)
+                                    .accessibilityLabel(L("已安装", "Installed")).help(L("已安装", "Installed"))
+                            }
                         }
-                        Text(store.sourceName(theme.sourceID)).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
-                            .help(theme.author+" · "+store.sourceName(theme.sourceID))
-                    }
-                    if let tags=store.tagStore {
-                        HStack(spacing:7) { ForEach(Array(tags.tags(for:theme).prefix(3))) { tag in Text(tag.label.text).font(.system(size:10)).padding(.horizontal,7).padding(.vertical,3).background(Color.primary.opacity(0.06),in:Capsule()) } }.frame(height:18,alignment:.leading)
-                    }
-                    if store.statistics(for:theme) != nil { PetPopularityLine(stats:store.statistics(for:theme)) }
-                }.padding(16).frame(maxWidth:.infinity,alignment:.leading).contentShape(RoundedRectangle(cornerRadius:12))
+                        Text(store.sourceName(theme.sourceID)).font(.system(size:12))
+                            .foregroundStyle(BuddyPalette.secondary).lineLimit(1)
+                            .help(theme.author + " · " + store.sourceName(theme.sourceID))
+                        if !tags.isEmpty {
+                            HStack(spacing: 5) {
+                                ForEach(Array(tags)) { tag in
+                                    Text(tag.label.text).font(.system(size:11)).lineLimit(1)
+                                        .padding(.horizontal,6).padding(.vertical,3)
+                                        .background(BuddyPalette.inset,in:Capsule())
+                                }
+                            }
+                        }
+                        if let stats = store.statistics(for:theme) { PetPopularityLine(stats:stats) }
+                    }.padding(.horizontal,5).padding(.bottom,5)
+                }
+                .padding(10).frame(maxWidth:.infinity,alignment:.leading).contentShape(shape)
             }.buttonStyle(.plain)
-            PetFavoriteButton(theme:theme,store:store).padding(5)
-        }.background(hovering ? Color.accentColor.opacity(0.08) : Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:12))
-            .overlay(RoundedRectangle(cornerRadius:12).stroke(Color.primary.opacity(0.06),lineWidth:0.5))
-            .onHover { hovering=$0 }
+            PetFavoriteButton(theme:theme,store:store)
+                .background(BuddyPalette.raised,in:Circle()).padding(16)
+        }
+        .background(BuddyPalette.surface,in:shape)
+        .overlay(shape.strokeBorder(hovering ? BuddyPalette.accent : BuddyPalette.hairline,lineWidth:1)
+            .allowsHitTesting(false))
+        .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration:0.14),value:hovering)
     }
 }

@@ -1,3 +1,6 @@
+#if canImport(BuddyTestCore)
+@testable import BuddyTestCore
+#endif
 import AppKit
 import Foundation
 

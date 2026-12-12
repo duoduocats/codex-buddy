@@ -137,7 +137,7 @@ struct PetAnimatedPreview:View {
                             Text(item.buttonTitle).font(.system(size:12,weight:action == item ? .semibold : .regular))
                                 .lineLimit(1).frame(maxWidth:.infinity).frame(height:34)
                                 .foregroundStyle(action == item ? Color.white : Color.primary)
-                                .background(action == item ? Color.accentColor : Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:9))
+                                .background(action == item ? BuddyPalette.solid : BuddyPalette.inset,in:RoundedRectangle(cornerRadius:9))
                                 .overlay(RoundedRectangle(cornerRadius:9).stroke(Color.primary.opacity(0.10),lineWidth:0.6))
                                 .contentShape(RoundedRectangle(cornerRadius:9))
                         }.buttonStyle(.plain).help(item.title)
@@ -154,7 +154,7 @@ struct PetAnimatedPreview:View {
             }
             Spacer(minLength:0)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            .background(Color.primary.opacity(0.025),in:RoundedRectangle(cornerRadius:14))
+            .background(BuddyPalette.inset,in:RoundedRectangle(cornerRadius:14))
             .overlay(RoundedRectangle(cornerRadius:14).stroke(Color.primary.opacity(0.10),lineWidth:0.7))
             .onChange(of:image.map{ObjectIdentifier($0)}) { _ in action = .all;displayedAction=nil;preparingFrames=true;playing=true }
     }

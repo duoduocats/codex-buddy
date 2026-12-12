@@ -8,11 +8,37 @@ struct ResetLocalizedText: Codable, Equatable {
 enum ResetTimestampBasis: String, Codable { case source, collected }
 enum ResetAnnouncementStatus: String, Codable { case scheduled, completed, cancelled }
 enum ResetAnnouncementEffect: String, Codable { case immediateQuotaReset, credits, other }
+enum ResetCalendarKind: String, Codable { case quotaReset, bankedReset }
+
+/// A source-local civil day. Keep its precision and zone instead of inventing an hour.
+struct ResetScheduleDay: Codable, Equatable {
+    let date: String
+    let timeZone: String
+
+    func start(in zone: TimeZone) -> Date? {
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        guard date.utf8.count == 10, parts.count == 3,
+              (2020...2200).contains(parts[0]), (1...12).contains(parts[1]), (1...31).contains(parts[2]),
+              date == String(format: "%04d-%02d-%02d", parts[0], parts[1], parts[2]) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let components = DateComponents(year: parts[0], month: parts[1], day: parts[2])
+        guard let value = calendar.date(from: components),
+              calendar.component(.day, from: value) == parts[2] else { return nil }
+        return value
+    }
+
+    var sourceStart: Date? { TimeZone(identifier: timeZone).flatMap { start(in: $0) } }
+}
+
 struct ResetAnnouncement: Codable, Equatable, Identifiable {
     let id: String
     let revision: Int
     let type: String
     let status: ResetAnnouncementStatus
+    let calendarKind: ResetCalendarKind?
+    let scheduledAround: Date?
+    let scheduledDay: ResetScheduleDay?
     let scheduledAt: Date?
     let publishedAt: Date
     let expiresAt: Date
@@ -69,6 +95,7 @@ struct ResetAnnouncement: Codable, Equatable, Identifiable {
     }
     enum CodingKeys: String, CodingKey {
         case id, revision, type, status, scheduledAt, publishedAt, expiresAt, sourceURL, timestampBasis
+        case calendarKind, scheduledDay, scheduledAround
         case resetEffect, globalScopeID, campaignID, relatedEventID
         case titleText = "title", bodyText = "body", appliesToText = "appliesTo"
     }
@@ -77,7 +104,9 @@ struct ResetAnnouncement: Codable, Equatable, Identifiable {
          titleText: ResetLocalizedText, bodyText: ResetLocalizedText,
          appliesToText: ResetLocalizedText? = nil, sourceURL: URL? = nil, timestampBasis: ResetTimestampBasis = .source,
          resetEffect: ResetAnnouncementEffect? = nil, globalScopeID: String? = nil,
-         campaignID: String? = nil, relatedEventID: String? = nil) {
+         campaignID: String? = nil, relatedEventID: String? = nil,
+         calendarKind: ResetCalendarKind? = nil, scheduledDay: ResetScheduleDay? = nil, scheduledAround: Date? = nil) {
+        self.calendarKind = calendarKind; self.scheduledDay = scheduledDay; self.scheduledAround = scheduledAround
         self.id = id;self.revision = revision;self.type = type;self.status = status
         self.scheduledAt = scheduledAt;self.publishedAt = publishedAt;self.expiresAt = expiresAt;self.timestampBasis = timestampBasis
         self.titleText = titleText;self.bodyText = bodyText;self.appliesToText = appliesToText;self.sourceURL = sourceURL
@@ -90,6 +119,9 @@ struct ResetAnnouncement: Codable, Equatable, Identifiable {
         revision = try values.decode(Int.self,forKey:.revision)
         type = try values.decode(String.self,forKey:.type)
         status = try values.decodeIfPresent(ResetAnnouncementStatus.self,forKey:.status) ?? .scheduled
+        calendarKind = try values.decodeIfPresent(ResetCalendarKind.self, forKey: .calendarKind)
+        scheduledAround = try values.decodeIfPresent(Date.self, forKey: .scheduledAround)
+        scheduledDay = try values.decodeIfPresent(ResetScheduleDay.self, forKey: .scheduledDay)
         scheduledAt = try values.decodeIfPresent(Date.self,forKey:.scheduledAt)
         publishedAt = try values.decode(Date.self,forKey:.publishedAt)
         expiresAt = try values.decode(Date.self,forKey:.expiresAt)
@@ -134,6 +166,13 @@ struct ResetAnnouncementDocument: Codable {
             if let source = event.sourceURL, !validSourceURL(source) { throw ResetAnnouncementFailure.invalid }
             if let audience = event.appliesToText, !validText(audience,maximum:300) { throw ResetAnnouncementFailure.invalid }
             if event.type == "globalReset", event.sourceURL == nil || event.appliesToText == nil { throw ResetAnnouncementFailure.invalid }
+            if let day = event.scheduledDay {
+                guard event.scheduledAt == nil, event.scheduledAround == nil, day.sourceStart != nil else { throw ResetAnnouncementFailure.invalid }
+            }
+            if let estimate = event.scheduledAround {
+                guard event.scheduledAt == nil, estimate >= event.publishedAt.addingTimeInterval(-30*86_400),
+                      estimate <= event.expiresAt, estimate <= event.publishedAt.addingTimeInterval(366*86_400) else { throw ResetAnnouncementFailure.invalid }
+            }
             if let date = event.scheduledAt {
                 guard date >= event.publishedAt.addingTimeInterval(-30*86_400),
                       date <= event.publishedAt.addingTimeInterval(366*86_400), date <= event.expiresAt else { throw ResetAnnouncementFailure.invalid }

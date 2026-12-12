@@ -5,6 +5,7 @@ struct LimitWindow: Codable, Equatable {
     let usedPercent: Double
     let windowDurationMins: Int?
     let resetsAt: Double?
+    var isWeekly: Bool { windowDurationMins == 10_080 }
     var remaining: Double { max(0, min(100, 100 - usedPercent)) }
     var resetDate: Date? {
         guard let timestamp = resetsAt, timestamp.isFinite,
@@ -13,7 +14,7 @@ struct LimitWindow: Codable, Equatable {
     }
     var label: String {
         guard let minutes = windowDurationMins else { return L("额度", "Usage limit") }
-        if minutes == 10080 { return L("每周额度", "Weekly limit") }
+        if isWeekly { return L("每周额度", "Weekly limit") }
         if minutes >= 1440 { return L("\(minutes / 1440) 天额度", "\(minutes / 1440)-day limit") }
         if minutes >= 60 { return L("\(minutes / 60) 小时额度", "\(minutes / 60)-hour limit") }
         return L("\(minutes) 分钟额度", "\(minutes)-minute limit")

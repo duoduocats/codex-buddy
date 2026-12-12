@@ -1,7 +1,15 @@
 import AppKit
 import SwiftUI
+import QuartzCore
 import ImageIO
 import UniformTypeIdentifiers
+
+enum UsageShareMotion {
+    static let fadeDuration = 0.16
+    static let modeCueDuration: UInt64 = 850_000_000
+    // Core Animation stores CATransition under this key.
+    static let symbolFadeKey = "transition"
+}
 
 struct UsageShareImage {
     let image: NSImage
@@ -11,23 +19,38 @@ struct UsageShareImage {
         return pasteboard.writeObjects([image]) && pasteboard.setData(png,forType:.png)
     }
     func save(to url: URL) throws { try png.write(to:url,options:.atomic) }
-    @MainActor func activityItem(filename:String) -> NSPreviewRepresentingActivityItem {
+    @MainActor func activityItem(filename:String,title:String = DailyUsageChart.title) -> NSPreviewRepresentingActivityItem {
         let provider = NSItemProvider(item:png as NSData,typeIdentifier:UTType.png.identifier)
         provider.suggestedName = filename
         // Supply explicit share-sheet metadata; an unannotated provider can
         // otherwise receive the system's generic source icon as its preview.
-        return NSPreviewRepresentingActivityItem(item:provider,title:L("每日 Token 使用量", "Daily Token usage"),image:image,icon:image)
+        return NSPreviewRepresentingActivityItem(item:provider,title:title,image:image,icon:image)
     }
 }
 
 @MainActor enum UsageImageExporter {
     static func render(statistics:UsageStatistics,days:Int,now:Date,dark:Bool,logo:NSImage? = nil) -> UsageShareImage? {
         let view = VStack(spacing:16) {
-            DailyUsageChart(statistics:statistics,refreshing:false,now:now,days:.constant(days),exporting:true,
+            DailyUsageChart(statistics:statistics,refreshing:false,now:now,days:days,exporting:true,
                 exportLogo:logo ?? BuddyBrand.shareLogo(dark:dark))
             UsageStatisticsRow(statistics:statistics)
-        }.padding(20).frame(width:380)
-            .background(dark ? Color(white:0.1) : .white)
+        }
+        return render(view,dark:dark)
+    }
+
+    static func renderWeekly(_ summary:UsageQuotaSummary,dark:Bool) -> UsageShareImage? {
+        let view = VStack(spacing:14) {
+            Text(L("每周额度", "Weekly limit")).font(.system(size:16,weight:.semibold))
+                .frame(maxWidth:.infinity,minHeight:UsageShareButton.side,alignment:.leading)
+            summary
+        }.font(.system(size:13))
+        return render(view,dark:dark)
+    }
+
+    private static func render(_ content: some View,dark:Bool) -> UsageShareImage? {
+        let view = content.padding(20).frame(width:380)
+            .foregroundStyle(BuddyPalette.ink)
+            .background(BuddyPalette.surface)
             .environment(\.colorScheme,dark ? .dark : .light)
         let renderer = ImageRenderer(content:view)
         renderer.scale = 2;renderer.isOpaque = true
@@ -55,32 +78,189 @@ struct UsageShareImage {
         return offset == data.count ? clean : nil
     }
     static func filename(now:Date,days:Int) -> String {
+        "Codex-Buddy-usage-\(fileDate(now))-\(days)d.png"
+    }
+    static func weeklyFilename(now:Date) -> String {
+        "Codex-Buddy-weekly-limit-\(fileDate(now)).png"
+    }
+    private static func fileDate(_ now:Date) -> String {
         let formatter = DateFormatter();formatter.locale = Locale(identifier:"en_US_POSIX")
         formatter.calendar = Calendar(identifier:.gregorian);formatter.timeZone = .autoupdatingCurrent;formatter.dateFormat = "yyyy-MM-dd"
-        return "Codex-Buddy-usage-\(formatter.string(from:now))-\(days)d.png"
+        return formatter.string(from:now)
+    }
+}
+
+@MainActor final class UsageShareControl: NSButton {
+    private enum Feedback {
+        case quickCopyEnabled, copied
+    }
+
+    private var quickCopy: Bool?
+    private var tracksHover = true
+    private var reduceMotion = false
+    private var hovered = false
+    private var feedback: Feedback?
+    private var tracking: NSTrackingArea?
+    private var feedbackTask: Task<Void,Never>?
+    private var displayedSymbol: String?
+
+    var symbolName: String {
+        guard quickCopy == true && isEnabled else { return "square.and.arrow.up" }
+        if feedback == .copied { return "checkmark" }
+        return hovered || feedback == .quickCopyEnabled ? "doc.on.doc" : "square.and.arrow.up"
+    }
+
+    func configure(quickCopy: Bool, enabled: Bool, tracksHover: Bool = true, reduceMotion: Bool = false) {
+        let justEnabled = self.quickCopy == false && quickCopy
+        self.quickCopy = quickCopy
+        self.tracksHover = tracksHover
+        self.reduceMotion = reduceMotion
+        if reduceMotion { layer?.removeAnimation(forKey:UsageShareMotion.symbolFadeKey) }
+        isEnabled = enabled
+        if !tracksHover { hovered = false }
+        if !quickCopy || !enabled { clearFeedback() }
+        if justEnabled && enabled { showFeedback(.quickCopyEnabled) }
+        // The share picker presents on mouseDown. Copy waits for a complete click.
+        sendAction(on:quickCopy ? .leftMouseUp : .leftMouseDown)
+        updateImage()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let next = NSTrackingArea(rect:.zero,options:[.activeAlways,.inVisibleRect,.mouseEnteredAndExited,.enabledDuringMouseDrag],
+            owner:self,userInfo:nil)
+        addTrackingArea(next)
+        tracking = next
+        // The menu-bar popover can show without taking the key window.
+        if tracksHover, let window {
+            let pointerIsInside = visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream,from:nil))
+            if pointerIsInside != hovered { setHovered(pointerIsInside) }
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with:event);setHovered(true) }
+    override func mouseExited(with event: NSEvent) { super.mouseExited(with:event);setHovered(false) }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            layer?.removeAnimation(forKey:UsageShareMotion.symbolFadeKey)
+            clearFeedback()
+            setHovered(false)
+        }
+    }
+
+    func setHovered(_ hovered: Bool) {
+        self.hovered = tracksHover && hovered
+        if !self.hovered && feedback == .copied { clearFeedback() }
+        updateImage()
+    }
+
+    private func clearFeedback() {
+        feedbackTask?.cancel()
+        feedbackTask = nil
+        feedback = nil
+    }
+
+    func showCopied() {
+        showFeedback(.copied)
+        NSAccessibility.post(element:self,notification:.announcementRequested,userInfo:[
+            .announcement:L("图片已复制", "Image copied"), .priority:NSAccessibilityPriorityLevel.medium.rawValue
+        ])
+    }
+
+    private func showFeedback(_ value: Feedback) {
+        feedbackTask?.cancel()
+        feedback = value
+        updateImage()
+        let duration: UInt64 = value == .copied ? 1_400_000_000 : UsageShareMotion.modeCueDuration
+        feedbackTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds:duration) }
+            catch { return }
+            guard let self else { return }
+            self.feedbackTask = nil
+            self.feedback = nil
+            self.updateImage()
+        }
+    }
+
+    private func updateImage() {
+        let tint: NSColor? = feedback == .quickCopyEnabled ? .controlAccentColor : nil
+        let symbol = symbolName
+        let imageChanged = symbol != displayedSymbol
+        guard imageChanged || contentTintColor != tint else { return }
+        if displayedSymbol != nil, window != nil, !reduceMotion {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = UsageShareMotion.fadeDuration
+            fade.timingFunction = CAMediaTimingFunction(name:.easeInEaseOut)
+            layer?.add(fade,forKey:UsageShareMotion.symbolFadeKey)
+        }
+        contentTintColor = tint
+        if imageChanged {
+            displayedSymbol = symbol
+            image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
+        }
     }
 }
 
 struct UsageShareButton: NSViewRepresentable {
-    var statistics: UsageStatistics?
-    var days: Int
+    static let side: CGFloat = 20
+
+    enum Content {
+        case daily(statistics: UsageStatistics?, days: Int)
+        case weekly(UsageQuotaSummary)
+
+        var available: Bool {
+            if case let .daily(statistics, _) = self { return statistics != nil }
+            return true
+        }
+        var title: String {
+            switch self {
+            case .daily: return DailyUsageChart.title
+            case .weekly: return L("每周额度", "Weekly limit")
+            }
+        }
+        @MainActor func render(now: Date, dark: Bool) -> UsageShareImage? {
+            switch self {
+            case let .daily(statistics, days):
+                return statistics.flatMap { UsageImageExporter.render(statistics:$0,days:days,now:now,dark:dark) }
+            case let .weekly(summary):
+                return UsageImageExporter.renderWeekly(summary,dark:dark)
+            }
+        }
+        @MainActor func filename(now: Date) -> String {
+            switch self {
+            case let .daily(_, days): return UsageImageExporter.filename(now:now,days:days)
+            case .weekly: return UsageImageExporter.weeklyFilename(now:now)
+            }
+        }
+    }
+
+    var content: Content
     var now: Date
     var dark: Bool
+    var quickCopy = false
     var presentationChanged: (Bool) -> Void = { _ in }
+    var copyImage: (UsageShareImage) -> Bool = { $0.copy() }
+    @Environment(\.usagePreviewEnabled) private var isPreview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeCoordinator() -> Coordinator { Coordinator(self) }
-    func makeNSView(context:Context) -> NSButton {
-        let button = NSButton(image:NSImage(systemSymbolName:"square.and.arrow.up",accessibilityDescription:L("分享用量图片", "Share usage image"))!,target:context.coordinator,action:#selector(Coordinator.share(_:)))
+    func makeNSView(context:Context) -> UsageShareControl {
+        let button = UsageShareControl(frame:.zero)
+        button.target = context.coordinator;button.action = #selector(Coordinator.share(_:))
         button.isBordered = false;button.imagePosition = .imageOnly
-        // AppKit's sharing picker expects presentation from mouseDown.
-        button.sendAction(on:.leftMouseDown)
-        button.toolTip = L("分享、保存或复制用量图片", "Share, save, or copy usage image")
-        button.setAccessibilityLabel(L("分享用量图片", "Share usage image"))
+        button.wantsLayer = true
         context.coordinator.button = button
         return button
     }
-    func updateNSView(_ button:NSButton,context:Context) {
+    func updateNSView(_ button:UsageShareControl,context:Context) {
         context.coordinator.parent = self
-        button.isEnabled = statistics != nil
+        button.configure(quickCopy:quickCopy,enabled:content.available,tracksHover:!isPreview,reduceMotion:reduceMotion)
+        let title = content.title
+        let label = quickCopy ? L("复制\(title)图片", "Copy \(title) image") : L("分享\(title)图片", "Share \(title) image")
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
     }
     @MainActor final class Coordinator: NSObject, @preconcurrency NSSharingServicePickerDelegate, NSSharingServiceDelegate {
         var parent: UsageShareButton
@@ -92,14 +272,19 @@ struct UsageShareButton: NSViewRepresentable {
         private var copyService: NSSharingService?
         private var presenting = false
         init(_ parent:UsageShareButton) { self.parent = parent }
-        @objc func share(_ button:NSButton) {
-            guard !presenting,let statistics = parent.statistics else { return }
-            guard let payload = UsageImageExporter.render(statistics:statistics,days:parent.days,now:parent.now,dark:parent.dark) else {
+        @objc func share(_ button:UsageShareControl) {
+            guard !presenting,parent.content.available else { return }
+            guard let payload = parent.content.render(now:parent.now,dark:parent.dark) else {
                 showError(L("无法生成用量图片，请稍后重试。", "Could not create the usage image. Please try again."));return
             }
-            self.payload = payload;exportFilename = UsageImageExporter.filename(now:parent.now,days:parent.days)
+            if parent.quickCopy {
+                if parent.copyImage(payload) { button.showCopied() }
+                else { showError(L("无法复制图片，请重试。", "Could not copy the image. Please try again.")) }
+                return
+            }
+            self.payload = payload;exportFilename = parent.content.filename(now:parent.now)
             presenting = true;parent.presentationChanged(true)
-            let preview = payload.activityItem(filename:exportFilename)
+            let preview = payload.activityItem(filename:exportFilename,title:parent.content.title)
             let picker = NSSharingServicePicker(items:[preview]);picker.delegate = self;self.picker = picker
             picker.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
         }
@@ -111,7 +296,7 @@ struct UsageShareButton: NSViewRepresentable {
                 }
                 copyService = NSSharingService(title:L("复制图片", "Copy image"),image:NSImage(systemSymbolName:"doc.on.doc",accessibilityDescription:nil)!,alternateImage:nil) { [weak self] in
                     guard let self else { return }
-                    if !payload.copy() { self.showError(L("无法复制图片，请重试。", "Could not copy the image. Please try again.")) }
+                    if !self.parent.copyImage(payload) { self.showError(L("无法复制图片，请重试。", "Could not copy the image. Please try again.")) }
                     else { self.finish() }
                 }
             }
