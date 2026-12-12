@@ -1,3 +1,6 @@
+#if canImport(BuddyTestCore)
+@testable import BuddyTestCore
+#endif
 import AppKit
 import SwiftUI
 import Combine
@@ -51,7 +54,7 @@ private final class OverviewLayoutTestWindow: NSWindow {
         diagnostic("message history and activity checks passed; creating preview")
         let preview = UsagePreviewModel(now:now)
         let model = AppModel(preferences:UsagePreviewPreferences(),client:UsageClient(credentialProvider:{ nil }))
-        model.useDemo();model.showResetDetails = false
+        model.useDemo();model.panelSettings.showResetDetails = false
         model.reminders.setActivityMessagesEnabled(false);preview.apply(UsagePreviewStyle(model))
         check(!preview.model.reminders.panelAnnouncements(at:now).isEmpty,"Reset-only selection must have a visible sample")
         model.reminders.setActivityMessagesEnabled(true)
@@ -59,25 +62,36 @@ private final class OverviewLayoutTestWindow: NSWindow {
         var redraws = 0, messageChanges = 0
         let observation = preview.model.objectWillChange.sink { redraws += 1 }
         let messageObservation = preview.model.reminders.objectWillChange.sink { messageChanges += 1 }
-        model.menuShowsPercentage.toggle()
+        model.panelSettings.menuShowsPercentage.toggle()
         preview.apply(UsagePreviewStyle(model))
         check(redraws == 1 && messageChanges == 0,"Display selection must update one field without rebuilding message state")
         preview.apply(UsagePreviewStyle(model))
         check(redraws == 1 && messageChanges == 0,"Unchanged preview style must do no work")
         observation.cancel();messageObservation.cancel()
+        var settingsChanges = 0
+        let settingsObservation = model.panelSettings.objectWillChange.sink { settingsChanges += 1 }
+        model.now = now.addingTimeInterval(60)
+        model.statisticsRefreshing.toggle()
+        check(settingsChanges == 0,"Clock and network updates must not invalidate the settings controls")
+        settingsObservation.cancel()
         let steady = UsagePreviewStyle(model)
         let appearanceStart = ProcessInfo.processInfo.systemUptime
         for _ in 0..<100 {
-            model.menuShowsPercentage.toggle();preview.apply(UsagePreviewStyle(model))
+            model.panelSettings.menuShowsPercentage.toggle();preview.apply(UsagePreviewStyle(model))
         }
-        check(preview.model.menuShowsPercentage == model.menuShowsPercentage && preview.model.reminders.recentMessages().count == 1)
+        check(preview.model.panelSettings.menuShowsPercentage == model.panelSettings.menuShowsPercentage && preview.model.reminders.recentMessages().count == 1)
         preview.apply(steady)
+        model.panelSettings.dailyTokenRange = .days7
+        preview.apply(UsagePreviewStyle(model))
+        check(preview.model.panelSettings.dailyTokenRange == .days7,"The panel preview must use the range selected in settings")
+        model.panelSettings.dailyTokenRange = .days14
         print(String(format:"100 appearance changes: %.1fms; display-only changes keep message state",1000*(ProcessInfo.processInfo.systemUptime-appearanceStart)))
         diagnostic("preview state checks passed; creating native window")
-        model.showDailyTokenUsage = true;model.showUsageShareButton = true
+        model.panelSettings.showDailyTokenUsage = true;model.panelSettings.showUsageShareButton = true
         var frames: [UsagePreviewAnchor: CGRect] = [:]
         var frameRevision = 0
-        let hosting = NSHostingView(rootView:SettingsView(model:model,login:LoginModel(preview:true),updates:preview.updates,previewFramesChanged:{ frames = $0;frameRevision += 1 }))
+        let hosting = NSHostingView(rootView:SettingsView(model:model,login:LoginModel(preview:true),updates:preview.updates,
+            initialPage:.menuBar,previewFramesChanged:{ frames = $0;frameRevision += 1 }))
         hosting.sizingOptions = [];hosting.autoresizingMask = [.width,.height]
         let wideSize = NSSize(width:1240,height:SettingsView.height)
         let narrowSize = NSSize(width:SettingsView.minimumSize.width,height:SettingsView.height)
@@ -86,7 +100,7 @@ private final class OverviewLayoutTestWindow: NSWindow {
         diagnostic("native window ordered")
         defer { window.close() }
         let tolerance:CGFloat = 1
-        let controls:[UsagePreviewPart] = [.theme,.display,.messages,.resets,.chart,.sharing]
+        let controls:[UsagePreviewPart] = [.theme,.display,.messages,.resets,.chart,.sharing,.weeklySharing]
         let layoutKeys:[UsagePreviewAnchor] = [.layout(.menuControls),.layout(.menuPreview),.layout(.panelControls),.layout(.panelPreview)]
         struct DisplayState {
             let details:Bool
@@ -121,7 +135,7 @@ private final class OverviewLayoutTestWindow: NSWindow {
             let centerDelta=right.flatMap {a in panel.map {a.midY-$0.midY}}
             diagnostic("\(label): revision=\(frameRevision) bounds=\(frameText(hosting.bounds)) anchors=\(frames.count) leftTopDelta=\(topDelta.map {String(format:"%.2f",Double($0))} ?? "missing") rightCenterDelta=\(centerDelta.map {String(format:"%.2f",Double($0))} ?? "missing")")
             diagnostic("layout menuControls=\(frameText(left)) menuPreview=\(frameText(menu)) panelControls=\(frameText(right)) panelPreview=\(frameText(panel))")
-            diagnostic("state details=\(model.showResetDetails) chart=\(model.showDailyTokenUsage) messages=\(model.reminders.messagesEnabled); targets=\(UsagePreviewPart.allCases.filter {frames[.target($0)] != nil}.map(\.rawValue).joined(separator:","))")
+            diagnostic("state details=\(model.panelSettings.showResetDetails) chart=\(model.panelSettings.showDailyTokenUsage) messages=\(model.reminders.messagesEnabled); targets=\(UsagePreviewPart.allCases.filter {frames[.target($0)] != nil}.map(\.rawValue).joined(separator:","))")
             if allAnchors {
                 for part in UsagePreviewPart.allCases {
                     diagnostic("\(part.rawValue): control=\(frameText(frames[.control(part)])) target=\(frameText(frames[.target(part)]))")
@@ -145,7 +159,10 @@ private final class OverviewLayoutTestWindow: NSWindow {
                 guard near(left.midX,right.midX),!overlaps(left,right),
                       max(left.maxX,right.maxX)<=min(menu.minX,panel.minX)+tolerance else {return false}
             }
-            let targetStates:[(UsagePreviewPart,Bool)] = [(.resets,state.details),(.chart,state.chart),(.sharing,state.chart),(.messages,state.messages)]
+            let targetStates: [(UsagePreviewPart,Bool)] = [
+                (.resets,state.details), (.chart,state.chart), (.messages,state.messages),
+                (.sharing,state.chart && model.panelSettings.showUsageShareButton), (.weeklySharing,model.panelSettings.showWeeklyShareButton)
+            ]
             for (part,visible) in targetStates {
                 if visible {
                     guard let rect=frames[.target(part)],valid(rect),panel.insetBy(dx:-tolerance,dy:-tolerance).contains(rect) else {return false}
@@ -153,8 +170,14 @@ private final class OverviewLayoutTestWindow: NSWindow {
             }
             for (index,part) in controls.enumerated() {
                 guard let rect=frames[.control(part)] else {return false}
-                let group = part == .theme || part == .display ? left : right
-                guard group.insetBy(dx:-tolerance,dy:-tolerance).contains(rect),!overlaps(rect,menu),!overlaps(rect,panel) else {return false}
+                if part == .sharing || part == .weeklySharing {
+                    guard rect.minX >= left.minX - tolerance, rect.maxX <= left.maxX + tolerance,
+                          rect.minY >= left.maxY - tolerance, wide || rect.maxY <= right.minY + tolerance else { return false }
+                } else {
+                    let group = part == .theme || part == .display ? left : right
+                    guard group.insetBy(dx:-tolerance,dy:-tolerance).contains(rect) else { return false }
+                }
+                guard !overlaps(rect,menu),!overlaps(rect,panel) else {return false}
                 for other in controls.dropFirst(index+1) {
                     if let otherRect=frames[.control(other)],overlaps(rect,otherRect) {return false}
                 }
@@ -186,7 +209,7 @@ private final class OverviewLayoutTestWindow: NSWindow {
         }
         func verifyTargets(_ state:DisplayState) {
             let links = UsagePreviewConnections.resolve(frames)
-            var expected:Set<UsagePreviewPart> = [.theme,.display]
+            var expected:Set<UsagePreviewPart> = [.theme,.display,.weeklySharing]
             if state.details {expected.insert(.resets)}
             if state.messages {expected.insert(.messages)}
             if state.chart {expected.formUnion([.chart,.sharing])}
@@ -195,14 +218,53 @@ private final class OverviewLayoutTestWindow: NSWindow {
                 let target:UsagePreviewPart = link.id == .theme || link.id == .display ? .menu : link.id
                 check(frames[.control(link.id)]!.insetBy(dx:-tolerance,dy:-tolerance).contains(link.start),"\(link.id) misses its control")
                 check(frames[.target(target)]!.insetBy(dx:-tolerance,dy:-tolerance).contains(link.end),"\(link.id) misses rendered target")
+                if link.id == .sharing || link.id == .weeklySharing {
+                    let button = frames[.target(target)]!
+                    let panel = frames[.layout(.panelPreview)]!
+                    let control = frames[.control(link.id)]!
+                    check(link.start == CGPoint(x:control.maxX,y:control.midY),
+                          "Sharing must originate beside the switch")
+                    let expectedEnd = link.id == .sharing
+                        ? CGPoint(x:button.midX,y:button.minY) : CGPoint(x:button.minX,y:button.midY)
+                    check(link.end == expectedEnd,"Sharing must end on the rendered button")
+                    guard let clip = link.shareClip else { preconditionFailure("Missing sharing content mask") }
+                    check(clip.contains(link.start) && clip.contains(link.end),
+                          "Both ends of the sharing curve must remain visible")
+                    // The button approach is the only opening past the panel gutter.
+                    let body = panel.insetBy(dx:16,dy:0)
+                    let free = link.id == .sharing
+                        ? CGRect(x:button.minX,y:button.minY-12,width:button.width+2,height:14)
+                        : CGRect(x:button.minX-44,y:button.minY,width:46,height:button.height)
+                    clip.forEach { element in
+                        if case let .line(to:point) = element {
+                            check(!body.contains(point) || free.insetBy(dx:-1,dy:-1).contains(point),
+                                  "Sharing must not cross quota, reset or chart contents")
+                        }
+                    }
+                    var segments = 0
+                    link.path.forEach { element in
+                        switch element {
+                        case .move: break
+                        case .curve: segments += 1
+                        default: check(false,"The share connector must have no straight segments or corners")
+                        }
+                    }
+                    check(segments == 1,"The share connector must be one continuous curve")
+                } else {
+                    check(link.shareClip == nil,"Nearby controls need uninterrupted connectors")
+                }
             }
             let menuLinks = links.filter {$0.id == .theme || $0.id == .display}
             check(menuLinks.count==2 && menuLinks[0].end==menuLinks[1].end,"Menu options address the same glyph")
+            if let weekly = frames[.target(.weeklySharing)], let daily = frames[.target(.sharing)] {
+                check(near(weekly.midX,daily.midX) && weekly.midY < daily.midY,
+                      "Share buttons must align in the trailing column of their respective rows")
+            }
         }
         func change(_ state:DisplayState,label:String,wide:Bool,size:NSSize,grows:Bool) async throws {
             let revision=frameRevision,oldHeight=frames[.layout(.panelPreview)]!.height
             diagnostic("change \(label): oldPanelHeight=\(oldHeight) expected=\(grows ? "grow" : "shrink") details=\(state.details) chart=\(state.chart) messages=\(state.messages)")
-            model.showResetDetails=state.details;model.showDailyTokenUsage=state.chart
+            model.panelSettings.showResetDetails=state.details;model.panelSettings.showDailyTokenUsage=state.chart
             model.reminders.setMessagesEnabled(state.messages)
             try await awaitFrames(label,after:revision) {
                 guard ready(state,wide:wide,size:size),let height=frames[.layout(.panelPreview)]?.height else {return false}
@@ -213,10 +275,34 @@ private final class OverviewLayoutTestWindow: NSWindow {
         try await awaitFrames("initial wide preview") {ready(ordinary,wide:true,size:wideSize)}
         verifyTargets(ordinary)
         let ordinaryWide=frames
+        let panelBeforeSharingToggles = ordinaryWide[.layout(.panelPreview)]!
+        let shareRevision=frameRevision
+        model.panelSettings.showWeeklyShareButton = false
+        try await awaitFrames("weekly sharing off",after:shareRevision) { ready(ordinary,wide:true,size:wideSize) }
+        check(frames[.layout(.panelPreview)] == panelBeforeSharingToggles,
+              "Changing the weekly share button must keep the panel size and position")
+        let dailyRevision=frameRevision
+        model.panelSettings.showWeeklyShareButton = true
+        model.panelSettings.showUsageShareButton = false
+        try await awaitFrames("daily sharing off",after:dailyRevision) { ready(ordinary,wide:true,size:wideSize) }
+        check(frames[.layout(.panelPreview)] == panelBeforeSharingToggles,
+              "Changing the daily share button must keep the panel size and position")
+        let bothOffRevision = frameRevision
+        model.panelSettings.showWeeklyShareButton = false
+        try await awaitFrames("both sharing buttons off",after:bothOffRevision) { ready(ordinary,wide:true,size:wideSize) }
+        check(frames[.layout(.panelPreview)] == panelBeforeSharingToggles,
+              "Hiding both share buttons must keep the panel size and position")
+        let restoredShareRevision=frameRevision
+        model.panelSettings.showWeeklyShareButton = true;model.panelSettings.showUsageShareButton = true
+        try await awaitFrames("both share buttons restored",after:restoredShareRevision) {
+            ready(ordinary,wide:true,size:wideSize) && sameGeometry(ordinaryWide,frames)
+        }
         try await change(expanded,label:"wide reset details on",wide:true,size:wideSize,grows:true)
-        check(Set(UsagePreviewConnections.resolve(frames).map(\.id)) == Set([.theme,.display,.messages,.resets,.chart,.sharing]),
-                     "All six visible preview regions must retain their correct connectors")
+        check(Set(UsagePreviewConnections.resolve(frames).map(\.id)) == Set(controls),
+                     "All visible preview regions must retain their correct connectors")
         try await change(.init(details:true,chart:false,messages:true),label:"wide chart off",wide:true,size:wideSize,grows:false)
+        check(model.panelSettings.showUsageShareButton && frames[.control(.sharing)] != nil && frames[.target(.sharing)] == nil,
+              "Turning off the chart keeps the sharing setting and hides the button from the preview")
         try await change(.init(details:true,chart:false,messages:false),label:"wide messages off",wide:true,size:wideSize,grows:false)
         try await change(.init(details:false,chart:false,messages:false),label:"wide reset details off",wide:true,size:wideSize,grows:false)
         try await change(.init(details:false,chart:true,messages:false),label:"wide chart restored",wide:true,size:wideSize,grows:true)
@@ -250,6 +336,6 @@ private final class OverviewLayoutTestWindow: NSWindow {
         try await awaitFrames("narrow layout restored again",after:revision) {ready(ordinary,wide:false,size:narrowSize) && sameGeometry(ordinaryNarrow,frames)}
         verifyTargets(ordinary)
         check(model.reminders.enabled == false,"Preview must not enable notifications")
-        print("Overview checks passed: four actual layout anchors, wide alignment, narrow reflow, changing preview heights, stable restoration and six connectors")
+        print("Overview checks passed: four actual layout anchors, wide alignment, narrow reflow, changing preview heights, stable restoration and share connectors")
     }
 }

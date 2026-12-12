@@ -2,18 +2,17 @@ import AppKit
 import Combine
 
 enum UsageSubpage: String, CaseIterable, Identifiable {
-    case display, trends, forecast
+    case forecast, trends
+    static let defaultPage: Self = .forecast
     var id: Self { self }
     var symbol: String {
         switch self {
-        case .display: return "menubar.rectangle"
         case .trends: return "chart.xyaxis.line"
         case .forecast: return "chart.line.uptrend.xyaxis"
         }
     }
     var title: String {
         switch self {
-        case .display: return L("用量助手", "Usage assistant")
         case .trends: return L("用量趋势", "Usage trends")
         case .forecast: return L("用量预测", "Usage forecast")
         }
@@ -21,12 +20,34 @@ enum UsageSubpage: String, CaseIterable, Identifiable {
 }
 
 @MainActor final class UsageNavigationState: ObservableObject {
-    @Published var page: UsageSubpage = .display
+    @Published var page: UsageSubpage = .defaultPage
     private var initialized = false
     func configure(_ initial: UsageSubpage) {
         guard !initialized else { return }
         initialized=true;page=initial
     }
+}
+
+// Calendar cells are immutable until the statistics or the civil day changes.
+// A pointer move only needs one lookup, even with a full year on screen.
+struct UsageCalendarIndex {
+    struct Entry {
+        let column: Int
+        let row: Int
+        let cell: UsageTrendHeatmapCell
+    }
+
+    private let entries: [String: Entry]
+    init(_ map: UsageTrendHeatmap) {
+        var entries = [String: Entry](minimumCapacity: map.coverage.expectedDays)
+        for (column, week) in map.columns.enumerated() {
+            for (row, cell) in week.cells.enumerated() where cell.insideRange {
+                entries[cell.day] = Entry(column: column, row: row, cell: cell)
+            }
+        }
+        self.entries = entries
+    }
+    subscript(day: String) -> Entry? { entries[day] }
 }
 
 // Observe statistics and the civil day only; quota/message ticks must not
@@ -37,7 +58,8 @@ enum UsageSubpage: String, CaseIterable, Identifiable {
     @Published private(set) var error: String?
     @Published private(set) var refreshing = false
     @Published private(set) var data: UsageTrends
-    @Published private(set) var calendarData: UsageTrendHeatmap
+    private(set) var calendarIndex: UsageCalendarIndex
+    var calendarData: UsageTrendHeatmap { data.heatmap }
     @Published private(set) var points: [UsageTrendPoint]
     @Published private(set) var chartPoints: [UsageTrendPoint]
     @Published private(set) var chartSegments: [UsageTrendChartSegment]
@@ -66,7 +88,7 @@ enum UsageSubpage: String, CaseIterable, Identifiable {
         let initialPoints=initial.points(for:.daily)
         let initialMaximum=initialPoints.compactMap(\.tokens).max() ?? 0
         let scale=Self.chartScale(maximum:initialMaximum)
-        data=initial;calendarData=initial.heatmap;points=initialPoints;chartPoints=initial.chartPoints(for:.daily);maximum=initialMaximum
+        data=initial;calendarIndex=UsageCalendarIndex(initial.heatmap);points=initialPoints;chartPoints=initial.chartPoints(for:.daily);maximum=initialMaximum
         let segments=initial.chartSegments(for:.daily)
         chartSegments=segments;renderSegments=segments.map(UsageTrendRenderSegment.init);chartYMaximum=scale.maximum;chartYTicks=scale.ticks
         annualDays=Self.annualPoints(initial)
@@ -147,7 +169,7 @@ enum UsageSubpage: String, CaseIterable, Identifiable {
         select(nearest);return true
     }
     func chartPoint(forDay day:String) -> UsageTrendPoint? {
-        guard let date=annualDays.first(where:{$0.day == day})?.date else {return nil}
+        guard let date = calendarIndex[day]?.cell.date else { return nil }
         if grouping == .weekly {return chartPoints.first {$0.startDate <= date && date <= $0.endDate}}
         return chartPoints.first {$0.date == date}
     }
@@ -155,11 +177,9 @@ enum UsageSubpage: String, CaseIterable, Identifiable {
     private func rebuild() {
         data = UsageTrends(statistics:statistics,range:range,now:now,calendar:Self.calendar)
         annualDays=Self.annualPoints(data)
-        rebuildCalendar()
+        calendarIndex = UsageCalendarIndex(data.heatmap)
+        calendarRevision += 1
         rebuildPoints()
-    }
-    private func rebuildCalendar() {
-        calendarData=data.heatmap;calendarRevision += 1
     }
     private static func annualPoints(_ data: UsageTrends) -> [UsageTrendPoint] {
         data.heatmap.columns.flatMap(\.cells).filter(\.insideRange).map { cell in

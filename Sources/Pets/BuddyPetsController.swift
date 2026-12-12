@@ -42,7 +42,7 @@ enum PetStorePage: String, CaseIterable, Identifiable {
                     .map { $0 || $1 || $2 }.removeDuplicates().sink { [weak self] in self?.modifyingLocalLibrary=$0 }
             }
             if store?.visible == false { store?.open() }
-        } else { store?.close() }
+        } else if store?.visible == true { store?.close() }
     }
     func clearCache() async throws {
         if let store { try await store.clearCache() } else { try await PetCatalogCache.shared.clear() }
@@ -70,6 +70,6 @@ struct BuddyPetsPage: View {
         Group {
             if let store = controller.store { BuddyPetStoreView(store:store,updates:updates) }
             else { ProgressView().controlSize(.small) }
-        }.onAppear { controller.setVisible(true) }.onDisappear { controller.setVisible(false) }
+        }
     }
 }

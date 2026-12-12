@@ -1,6 +1,5 @@
 import AppKit
 import Combine
-import ServiceManagement
 import CryptoKit
 
 extension Notification.Name {
@@ -14,34 +13,8 @@ extension Notification.Name {
     @Published var refreshing = false
     @Published var now = Date()
     @Published var selection = 0
-    @Published var menuBarTheme: MenuBarTheme {
-        didSet { preferences.set(menuBarTheme.rawValue,forKey:"menuBarTheme") }
-    }
-    @Published var menuShowsPercentage: Bool {
-        didSet { preferences.set(menuShowsPercentage,forKey:"menuShowsPercentage") }
-    }
-    @Published var showDailyTokenUsage: Bool {
-        didSet {
-            preferences.set(showDailyTokenUsage,forKey:"showDailyTokenUsage")
-            if showDailyTokenUsage && panelVisible { refreshStatistics() }
-        }
-    }
-    @Published var showUsageShareButton: Bool {
-        didSet { preferences.set(showUsageShareButton,forKey:"showUsageShareButton") }
-    }
-    @Published var showResetDetails: Bool {
-        didSet {
-            preferences.set(showResetDetails,forKey:"showResetDetails")
-            if showResetDetails && panelVisible { refreshResetCredits() }
-            else if !showResetDetails { cancelResetCreditRequest() }
-        }
-    }
-    @Published var resetDetailsOnlySoonest: Bool {
-        didSet { preferences.set(resetDetailsOnlySoonest,forKey:"resetDetailsOnlySoonest") }
-    }
-    @Published var resetExpiryWindowDays: Int {
-        didSet { preferences.set(resetExpiryWindowDays,forKey:"resetExpiryWindowDays") }
-    }
+    let panelSettings: PanelSettings
+    let appearance: AppearanceSettings
     @Published var resetCreditDetails: ResetCreditDetails?
     @Published var resetCreditsRefreshing = false
     @Published var resetCreditsError: String?
@@ -73,8 +46,8 @@ extension Notification.Name {
     private enum AccountRead { case quota, statistics, resetCredits }
     let client: UsageClient
     let reminders: ResetReminderManager
+    private(set) lazy var resetTimeline = ResetTimeline(clock: $now, now: now, reminders: reminders)
     let challenge: TiboChallengeManager
-    private let preferences: UserDefaults
     private var reminderSubscription: AnyCancellable?
     private var challengeSubscription: AnyCancellable?
     private var messageReceptionSubscription: AnyCancellable?
@@ -94,12 +67,11 @@ extension Notification.Name {
     private var demonstration = false
     var isDemonstrating: Bool { demonstration }
     private var statisticsVisible: Bool {
-        (showDailyTokenUsage && panelVisible) || (usageTrendsVisible && mainWindowVisible)
+        (panelSettings.showDailyTokenUsage && panelVisible) || (usageTrendsVisible && mainWindowVisible)
     }
     init(preferences: UserDefaults = .standard, client: UsageClient? = nil,
          environmentNotifications: NotificationCenter = .default, forecastCache: UsageForecastCache? = nil,
          forecastEvaluationStore: UsageForecastEvaluationStore? = nil) {
-        self.preferences = preferences
         self.forecastCache = forecastCache
         self.forecastEvaluationStore = forecastEvaluationStore
         if let saved = preferences.object(forKey:"forecast.localSalt") as? Data, saved.count == 32 {
@@ -112,14 +84,20 @@ extension Notification.Name {
         self.client = client ?? UsageClient()
         self.reminders = ResetReminderManager(preferences:preferences)
         self.challenge = TiboChallengeManager(preferences:preferences,enabled:self.reminders.acceptsActivityMessages)
-        self.menuBarTheme = (preferences.object(forKey:"menuBarTheme") as? String).flatMap(MenuBarTheme.init(rawValue:)) ?? .duoDuoCat
-        self.menuShowsPercentage = preferences.bool(forKey:"menuShowsPercentage")
-        self.showDailyTokenUsage = preferences.object(forKey:"showDailyTokenUsage") as? Bool ?? true
-        self.showUsageShareButton = preferences.object(forKey:"showUsageShareButton") as? Bool ?? true
-        self.showResetDetails = preferences.bool(forKey:"showResetDetails")
-        self.resetDetailsOnlySoonest = preferences.bool(forKey:"resetDetailsOnlySoonest")
-        let savedExpiryDays = preferences.object(forKey:"resetExpiryWindowDays") as? Int ?? 7
-        self.resetExpiryWindowDays = [1,3,7,14,30].contains(savedExpiryDays) ? savedExpiryDays : 7
+        self.panelSettings = PanelSettings(preferences: preferences)
+        self.appearance = AppearanceSettings(preferences: preferences)
+        panelSettings.objectWillChange.sink { [weak self] in
+            self?.objectWillChange.send()
+        }.store(in: &environmentSubscriptions)
+        panelSettings.chartVisibilityChanged = { [weak self] visible in
+            guard let self, visible, self.panelVisible else { return }
+            self.refreshStatistics()
+        }
+        panelSettings.resetVisibilityChanged = { [weak self] visible in
+            guard let self else { return }
+            if visible && self.panelVisible { self.refreshResetCredits() }
+            else if !visible { self.cancelResetCreditRequest() }
+        }
         reminderSubscription = reminders.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         challengeSubscription = challenge.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         messageReceptionSubscription = reminders.$messagesEnabled.combineLatest(reminders.$activityMessagesEnabled)
@@ -254,7 +232,7 @@ extension Notification.Name {
         guard !demonstration else { return }
         if quotaAccountRefreshPending, !refreshing { refresh(includeStatistics:false) }
         if statisticsAccountRefreshPending, statisticsVisible, !statisticsRefreshing { refreshStatistics(force:true) }
-        if resetCreditsAccountRefreshPending, showResetDetails, panelVisible, !resetCreditsRefreshing { refreshResetCredits(force:true) }
+        if resetCreditsAccountRefreshPending, panelSettings.showResetDetails, panelVisible, !resetCreditsRefreshing { refreshResetCredits(force:true) }
     }
     func useDemo() {
         demonstration = true;accountGeneration += 1
@@ -338,7 +316,7 @@ extension Notification.Name {
         resetCreditsGeneration += 1;resetCreditsTask?.cancel();resetCreditsTask = nil;resetCreditsRefreshing = false
     }
     private func refreshResetCredits(force:Bool = false) {
-        guard showResetDetails, panelVisible, !demonstration, !resetCreditsRefreshing,
+        guard panelSettings.showResetDetails, panelVisible, !demonstration, !resetCreditsRefreshing,
               UsageStatistics.shouldRefresh(now:Date(),lastAttempt:resetCreditsLastAttempt,failures:resetCreditsFailures,force:force) else { return }
         let attempted=Date(), accountTicket=accountGeneration
         resetCreditsLastAttempt=attempted;resetCreditsAccountRefreshPending=false
@@ -357,7 +335,7 @@ extension Notification.Name {
             do {
                 let read=try await client.readResetCreditsWithContext(identitySalt:forecastIdentitySalt)
                 try Task.checkCancellation()
-                guard ticket == resetCreditsGeneration, showResetDetails, panelVisible,
+                guard ticket == resetCreditsGeneration, panelSettings.showResetDetails, panelVisible,
                       acceptAccountContext(read.accountKey,requestedGeneration:accountTicket,source:.resetCredits) else { return }
                 resetCreditDetails=read.response;resetCreditsLastAttempt=attempted;resetCreditsError=nil;resetCreditsFailures=0
                 refillAccountData()
@@ -391,69 +369,4 @@ extension Notification.Name {
         }
     }
 
-}
-
-@MainActor protocol LoginItemServicing {
-    var status: SMAppService.Status { get }
-    func register() async throws
-    func unregister() async throws
-    func openSettings()
-}
-
-@MainActor struct SystemLoginItemService: LoginItemServicing {
-    var status: SMAppService.Status { SMAppService.mainApp.status }
-    func register() async throws {
-        try await Task.detached(priority:.userInitiated) { try SMAppService.mainApp.register() }.value
-    }
-    func unregister() async throws {
-        try await Task.detached(priority:.userInitiated) { try SMAppService.mainApp.unregister() }.value
-    }
-    func openSettings() { SMAppService.openSystemSettingsLoginItems() }
-}
-
-@MainActor final class LoginModel: ObservableObject {
-    @Published private(set) var enabled = false
-    @Published private(set) var message: String?
-    @Published private(set) var requiresApproval = false
-    @Published private(set) var updating = false
-    private let preview: Bool
-    private let service: LoginItemServicing
-    private var operation: Task<Void,Never>?
-    init(preview: Bool = false,service: LoginItemServicing? = nil) {
-        self.preview = preview;self.service = service ?? SystemLoginItemService()
-        refresh()
-    }
-    func refresh() {
-        guard !preview else { return }
-        let status = service.status
-        if enabled != (status == .enabled) { enabled = status == .enabled }
-        if requiresApproval != (status == .requiresApproval) { requiresApproval = status == .requiresApproval }
-        let next = requiresApproval
-            ? L("请在系统登录项中允许开机启动。", "Allow launch at login in System Settings.")
-            : status == .notFound ? L("请将应用放在“应用程序”中，再开启。", "Move the app to Applications before enabling it.") : nil
-        if message != next { message = next }
-    }
-    func set(_ value: Bool) {
-        guard !updating else { return }
-        if preview { enabled = value;return }
-        refresh()
-        if value && requiresApproval { openSettings();return }
-        guard value != enabled else { return }
-        updating = true
-        operation = Task {
-            defer { updating = false;operation = nil }
-            do {
-                if value { try await service.register() } else { try await service.unregister() }
-                refresh()
-            } catch {
-                refresh()
-                // An external change may complete the requested state before this operation.
-                if enabled != value && !requiresApproval {
-                    message = L("无法更新开机启动，请重试或检查系统登录项。", "Could not change launch at login. Retry or check System Settings.")
-                }
-            }
-        }
-    }
-    func openSettings() { guard !preview else { return };service.openSettings() }
-    func finishUpdate() async { await operation?.value }
 }

@@ -2,10 +2,6 @@ import SwiftUI
 import AppKit
 import Charts
 
-@MainActor final class UsageChartRange: ObservableObject {
-    @Published var days = 14
-}
-
 @MainActor private final class ChartSelection: ObservableObject {
     @Published var hovered: String?
     func update(_ value:String?) {
@@ -14,16 +10,19 @@ import Charts
 }
 
 struct DailyUsageChart: View {
+    nonisolated static var title: String { L("每日 Token 使用量", "Daily token usage") }
+
     var statistics: UsageStatistics?
     var refreshing: Bool
     var now: Date
-    @Binding var days: Int
+    let days: Int
     var exporting = false
     var exportLogo: NSImage?
     var allowsSharing = false
+    var quickShare = false
     var sharePresentationChanged: (Bool) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
-    private var color: Color { scheme == .dark ? Color(red:0.64,green:0.54,blue:1) : .blue }
+    private var color: Color { BuddyPalette.line }
     private var points: [DailyTokenUsage] { statistics?.history(days:days,now:now) ?? [] }
     private var domain: ClosedRange<Date> {
         if let first = points.first, let last = points.last { return first.date...last.date }
@@ -38,21 +37,16 @@ struct DailyUsageChart: View {
                     Image(nsImage:logo).resizable().interpolation(.high).scaledToFit()
                         .frame(width:32,height:26).accessibilityHidden(true)
                 }
-                Text(L("每日 Token 使用量", "Daily token usage")).font(.system(size:13,weight:.semibold))
+                Text(Self.title).font(.system(size:14,weight:.semibold))
                 Spacer()
+                Text(DailyTokenRange.label(days:days)).font(.system(size:12,weight:.medium)).foregroundStyle(BuddyPalette.secondary)
                 if allowsSharing && !exporting {
-                    UsageShareButton(statistics:statistics,days:days,now:now,dark:scheme == .dark,presentationChanged:sharePresentationChanged)
-                        .frame(width:20,height:20)
+                    UsageShareButton(content:.daily(statistics:statistics,days:days),now:now,dark:scheme == .dark,
+                        quickCopy:quickShare,presentationChanged:sharePresentationChanged)
+                        .frame(width:UsageShareButton.side,height:UsageShareButton.side)
                         .usagePreviewAnchor(.target(.sharing))
                 }
-                if exporting {
-                    Text(L("近\(days)天", "Last \(days) days")).font(.system(size:11)).foregroundStyle(.secondary)
-                } else {
-                    Picker(L("时间范围", "Date range"),selection:$days) {
-                        ForEach([7,14,30],id:\.self) { days in Text(L("近\(days)天", "Last \(days) days")).tag(days) }
-                    }.labelsHidden().pickerStyle(.menu).font(.system(size:11)).fixedSize()
-                }
-            }
+            }.frame(minHeight:UsageShareButton.side)
             if points.isEmpty {
                 Text(refreshing ? L("读取中…", "Loading…") : L("暂无每日用量", "Daily usage is unavailable"))
                     .font(.system(size:12)).foregroundStyle(.secondary)
@@ -66,13 +60,13 @@ struct DailyUsageChart: View {
                         AreaMark(x:.value(L("日期", "Date"),date),
                             yStart:.value("Baseline",0),yEnd:.value("Tokens",Double(point.tokens)))
                             .interpolationMethod(.monotone)
-                            .foregroundStyle(LinearGradient(colors:[color.opacity(0.16),color.opacity(0.01)],startPoint:.top,endPoint:.bottom))
+                            .foregroundStyle(LinearGradient(colors:[color.opacity(0.19),color.opacity(0.01)],startPoint:.top,endPoint:.bottom))
                         LineMark(x:.value(L("日期", "Date"),date),
                             y:.value("Tokens",Double(point.tokens)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
                         PointMark(x:.value(L("日期", "Date"),date),y:.value("Tokens",Double(point.tokens)))
-                            .foregroundStyle(color).symbolSize(6)
+                            .foregroundStyle(color).symbolSize(point.id == data.last?.id ? 34 : days <= 14 ? 10 : 4)
                             .accessibilityLabel(point.day)
                             .accessibilityValue(StatisticsFormat.tokens(point.tokens))
                     }
@@ -84,7 +78,7 @@ struct DailyUsageChart: View {
                     AxisMarks(values:[domain.lowerBound,Calendar.current.date(byAdding:.day,value:-(days/2),to:domain.upperBound)!,domain.upperBound]) { value in
                         AxisValueLabel(format:.dateTime.month(.defaultDigits).day(),
                             anchor:value.as(Date.self) == domain.upperBound ? .topTrailing : value.as(Date.self) == domain.lowerBound ? .topLeading : .top,
-                            collisionResolution:.disabled)
+                            collisionResolution:.disabled).foregroundStyle(BuddyPalette.secondary)
                     }
                 }
                 .chartYAxis {
@@ -92,7 +86,7 @@ struct DailyUsageChart: View {
                         AxisGridLine(stroke:StrokeStyle(lineWidth:0.5,dash:[3,3])).foregroundStyle(.secondary.opacity(0.25))
                         AxisValueLabel(anchor:.trailing) {
                             if let number = value.as(Double.self), number.isFinite, number >= 0, number < 9_223_372_036_854_775_808 {
-                                Text(StatisticsFormat.tokens(Int64(number))).font(.system(size:9))
+                                Text(StatisticsFormat.tokens(Int64(number))).font(.system(size:10)).foregroundStyle(BuddyPalette.secondary)
                             }
                         }
                     }
@@ -158,7 +152,7 @@ private struct UsageChartOverlay: View {
                         Text("\(point.day) · \(StatisticsFormat.tokens(point.tokens))")
                             .font(.system(size:10)).padding(5)
                             .fixedSize(horizontal:false,vertical:true)
-                            .background(.regularMaterial,in:RoundedRectangle(cornerRadius:5))
+                            .background(BuddyPalette.raised,in:RoundedRectangle(cornerRadius:7))
                     }.frame(width:plot.width,height:plot.height)
                         .offset(x:plot.minX,y:plot.minY)
                         .allowsHitTesting(false)

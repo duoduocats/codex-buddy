@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum UsagePreviewPart: String, CaseIterable, Hashable {
-    case theme, display, messages, resets, chart, sharing, menu
+    case theme, display, messages, resets, chart, sharing, weeklySharing, menu
 }
 enum UsagePreviewAnchor: Hashable {
     case control(UsagePreviewPart), target(UsagePreviewPart)
@@ -50,16 +50,36 @@ struct UsagePreviewConnection: Identifiable {
     let id: UsagePreviewPart
     let start: CGPoint
     let end: CGPoint
-    let detourY: CGFloat?
+    let panel: CGRect?
+
+    // Sharing switches sit across the entire preview from their buttons.
+    // Let the line pass behind the contents, showing only the left inset
+    // and the free space next to the button (above the date range for daily).
+    var shareClip: Path? {
+        guard let panel, id == .sharing || id == .weeklySharing else { return nil }
+        let gutter = CGRect(x:start.x-2, y:min(start.y,end.y)-2,
+                            width:panel.minX+12-start.x+2, height:abs(end.y-start.y)+4)
+        let arrival = id == .sharing
+            ? CGRect(x:end.x-10, y:end.y-10, width:12, height:12)
+            : CGRect(x:end.x-42, y:end.y-9, width:44, height:18)
+        return Path { path in
+            path.addRect(gutter)
+            path.addRect(arrival)
+        }
+    }
+
     var path: Path {
         Path { path in
             path.move(to:start)
-            if let y = detourY {
-                let direction: CGFloat = start.x > end.x ? -1 : 1
-                let bend = start.x + direction * 18
-                path.addCurve(to:CGPoint(x:bend,y:y),control1:CGPoint(x:bend,y:start.y),control2:CGPoint(x:bend,y:y))
-                path.addLine(to:CGPoint(x:end.x,y:y))
-                path.addLine(to:end)
+            if id == .sharing {
+                // Leave the setting horizontally and arrive at the top of
+                // the share button without a corner or a drop across its label.
+                let first = CGPoint(x:start.x+32,y:start.y)
+                let second = CGPoint(x:end.x,y:end.y-max(28,(start.y-end.y)*0.25))
+                path.addCurve(to:end,control1:first,control2:second)
+            } else if id == .weeklySharing, let panel {
+                let turn = (start.x+panel.minX)/2
+                path.addCurve(to:end,control1:CGPoint(x:turn,y:start.y),control2:CGPoint(x:panel.minX+12,y:end.y))
             } else {
                 let middle = (start.x + end.x) / 2
                 path.addCurve(to:end,control1:CGPoint(x:middle,y:start.y),control2:CGPoint(x:middle,y:end.y))
@@ -74,12 +94,14 @@ enum UsagePreviewConnections {
             let target: UsagePreviewPart = part == .theme || part == .display ? .menu : part
             guard let control = frames[.control(part)], let region = frames[.target(target)],
                   control.width > 0, region.width > 0 else { return nil }
+            if part == .sharing || part == .weeklySharing {
+                guard let panel = frames[.layout(.panelPreview)], panel.width > 0 else { return nil }
+            }
             let fromLeft = control.midX < region.midX
             let start = CGPoint(x:fromLeft ? control.maxX : control.minX,y:control.midY)
             let end = part == .sharing ? CGPoint(x:region.midX,y:region.minY)
                 : CGPoint(x:fromLeft ? region.minX : region.maxX,y:region.midY)
-            let detour = part == .sharing ? frames[.target(.chart)].map { $0.minY - 50 } : nil
-            return UsagePreviewConnection(id:part,start:start,end:end,detourY:detour)
+            return UsagePreviewConnection(id:part,start:start,end:end,panel:frames[.layout(.panelPreview)])
         }
     }
 }
@@ -97,8 +119,9 @@ struct UsagePreviewLines: View {
     var body: some View {
         ZStack {
             ForEach(UsagePreviewConnections.resolve(frames)) { link in
-                let color = highlight.part == link.id ? Color.accentColor.opacity(0.8) : Color.secondary.opacity(0.30)
-                link.path.stroke(color,style:StrokeStyle(lineWidth:1,lineCap:.round,lineJoin:.round))
+                let color = highlight.part == link.id ? BuddyPalette.accent.opacity(0.86) : BuddyPalette.muted.opacity(0.28)
+                let stroke = link.path.stroke(color,style:StrokeStyle(lineWidth:1,lineCap:.round,lineJoin:.round))
+                if let clip = link.shareClip { stroke.mask(alignment:.topLeading) { clip } } else { stroke }
                 Circle().fill(color).frame(width:4,height:4).position(link.start)
                 Circle().fill(color).frame(width:4,height:4).position(link.end)
             }
@@ -123,14 +146,27 @@ final class UsagePreviewPreferences: UserDefaults {
 }
 struct UsagePreviewStyle: Equatable {
     let theme: MenuBarTheme
-    let percentage, messages, resets, activities, details, soonest, chart, sharing: Bool
+    let percentage, messages, resets, activities, details, soonest, chart, sharing, weeklySharing, quickShare: Bool
     let expiryDays: Int
+    let dailyTokenRange: DailyTokenRange
     @MainActor init(_ model: AppModel) {
-        theme = model.menuBarTheme;percentage = model.menuShowsPercentage
-        messages = model.reminders.messagesEnabled;resets = model.reminders.resetMessagesEnabled
-        activities = model.reminders.activityMessagesEnabled;details = model.showResetDetails
-        soonest = model.resetDetailsOnlySoonest;expiryDays = model.resetExpiryWindowDays
-        chart = model.showDailyTokenUsage;sharing = model.showUsageShareButton
+        self.init(settings: model.panelSettings, reminders: model.reminders)
+    }
+
+    @MainActor init(settings: PanelSettings, reminders: ResetReminderManager) {
+        theme = settings.menuBarTheme
+        percentage = settings.menuShowsPercentage
+        messages = reminders.messagesEnabled
+        resets = reminders.resetMessagesEnabled
+        activities = reminders.activityMessagesEnabled
+        details = settings.showResetDetails
+        soonest = settings.resetDetailsOnlySoonest
+        expiryDays = settings.resetExpiryWindowDays
+        chart = settings.showDailyTokenUsage
+        sharing = settings.showUsageShareButton
+        weeklySharing = settings.showWeeklyShareButton
+        quickShare = settings.quickUsageShare
+        dailyTokenRange = settings.dailyTokenRange
     }
 }
 private func usagePreviewDate() -> Date {
@@ -163,13 +199,16 @@ private func usagePreviewDate() -> Date {
         let previous = appliedStyle
         appliedStyle = style
         // Only changed fields notify SwiftUI; appearance-only edits do not reset message state.
-        if model.menuBarTheme != style.theme { model.menuBarTheme = style.theme }
-        if model.menuShowsPercentage != style.percentage { model.menuShowsPercentage = style.percentage }
-        if model.showResetDetails != style.details { model.showResetDetails = style.details }
-        if model.resetDetailsOnlySoonest != style.soonest { model.resetDetailsOnlySoonest = style.soonest }
-        if model.resetExpiryWindowDays != style.expiryDays { model.resetExpiryWindowDays = style.expiryDays }
-        if model.showDailyTokenUsage != style.chart { model.showDailyTokenUsage = style.chart }
-        if model.showUsageShareButton != style.sharing { model.showUsageShareButton = style.sharing }
+        if model.panelSettings.menuBarTheme != style.theme { model.panelSettings.menuBarTheme = style.theme }
+        if model.panelSettings.menuShowsPercentage != style.percentage { model.panelSettings.menuShowsPercentage = style.percentage }
+        if model.panelSettings.showResetDetails != style.details { model.panelSettings.showResetDetails = style.details }
+        if model.panelSettings.resetDetailsOnlySoonest != style.soonest { model.panelSettings.resetDetailsOnlySoonest = style.soonest }
+        if model.panelSettings.resetExpiryWindowDays != style.expiryDays { model.panelSettings.resetExpiryWindowDays = style.expiryDays }
+        if model.panelSettings.showDailyTokenUsage != style.chart { model.panelSettings.showDailyTokenUsage = style.chart }
+        if model.panelSettings.dailyTokenRange != style.dailyTokenRange { model.panelSettings.dailyTokenRange = style.dailyTokenRange }
+        if model.panelSettings.showUsageShareButton != style.sharing { model.panelSettings.showUsageShareButton = style.sharing }
+        if model.panelSettings.showWeeklyShareButton != style.weeklySharing { model.panelSettings.showWeeklyShareButton = style.weeklySharing }
+        if model.panelSettings.quickUsageShare != style.quickShare { model.panelSettings.quickUsageShare = style.quickShare }
         model.reminders.setMessagesEnabled(style.messages)
         model.reminders.setResetMessagesEnabled(style.resets);model.reminders.setActivityMessagesEnabled(style.activities)
         if previous == nil || previous?.activities != style.activities {
@@ -179,6 +218,32 @@ private func usagePreviewDate() -> Date {
                 bodyText:.init(zh:"可刷新查看当前额度。",en:"Refresh to see your current quota."))
             model.reminders.useDemo(now:model.now,status:nil,messages:style.activities ? [] : [resetSample])
         }
+    }
+}
+
+/// The real popover already has an NSGlassEffectView. Embedded previews
+/// need their own surface, behind the content and its hit regions.
+struct PanelPreviewSurface: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+    private let shape = RoundedRectangle(cornerRadius:26,style:.continuous)
+
+    var body: some View {
+        Group {
+            if reduceTransparency || contrast == .increased {
+                shape.fill(BuddyPalette.surface).overlay(shape.strokeBorder(BuddyPalette.controlEdge))
+            } else if #available(macOS 26.0, *) {
+                // A light backing keeps the preview readable in snapshots
+                // where the WindowServer material isn't composited.
+                shape.fill(.clear).glassEffect(.regular,in:shape)
+                    .background(shape.fill(BuddyPalette.surface.opacity(scheme == .dark ? 0.62 : 0.74)))
+                    .overlay(shape.strokeBorder(.white.opacity(scheme == .dark ? 0.11 : 0.72),lineWidth:0.8))
+            } else {
+                shape.fill(.regularMaterial).overlay(shape.strokeBorder(BuddyPalette.hairline))
+            }
+        }
+        .shadow(color:BuddyPalette.shadow.opacity(scheme == .dark ? 0.26 : 0.14),radius:14,y:6)
     }
 }
 
@@ -194,22 +259,23 @@ struct UsagePreviewCanvas: View {
     var body: some View {
         VStack(spacing:14) {
             HStack(spacing:14) {
-                Image(nsImage:DuoDrawing.image(size:NSSize(width:38,height:30),window:model.window,credits:model.credits,
-                    now:model.now,menu:true,dark:scheme == .dark,menuShowsPercentage:model.menuShowsPercentage,menuTheme:model.menuBarTheme))
-                    .frame(width:38,height:30).usagePreviewAnchor(.target(.menu))
+                Image(nsImage:DuoDrawing.image(size:NSSize(width:30,height:24),window:model.window,credits:model.credits,
+                    now:model.now,menu:true,dark:scheme == .dark,menuShowsPercentage:model.panelSettings.menuShowsPercentage,menuTheme:model.panelSettings.menuBarTheme))
+                    .frame(width:34,height:28)
+                    .background(Color.primary.opacity(0.08),in:Capsule())
+                    .usagePreviewAnchor(.target(.menu))
                 Spacer()
                 Image(systemName:"wifi").font(.system(size:12))
                 Image(systemName:"battery.100").font(.system(size:17))
                 Text(clock).font(.system(size:12,weight:.medium)).monospacedDigit()
             }.padding(.horizontal,16).frame(width:380,height:40)
-                .background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:10))
+                .buddySurface(radius: 12, fill: BuddyPalette.raised)
                 .accessibilityLabel(L("顶栏预览", "Menu bar preview"))
                 .usagePreviewAnchor(.layout(.menuPreview))
                 .alignmentGuide(UsagePreviewAlignment.menuTop) { $0[.top] }
             UsageView(model:model,settings:{},updates:updates)
-                .background(Color(nsColor:.windowBackgroundColor),in:RoundedRectangle(cornerRadius:24,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:24).stroke(Color.primary.opacity(0.08),lineWidth:0.5))
-                .shadow(color:.black.opacity(scheme == .dark ? 0.22 : 0.09),radius:12,y:6)
+                .clipShape(RoundedRectangle(cornerRadius:26,style:.continuous))
+                .background { PanelPreviewSurface() }
                 .usagePreviewAnchor(.layout(.panelPreview))
                 .alignmentGuide(UsagePreviewAlignment.panelCenter) { $0[VerticalAlignment.center] }
         }.allowsHitTesting(false).accessibilityElement(children:.combine)

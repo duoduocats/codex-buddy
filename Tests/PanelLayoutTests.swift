@@ -1,3 +1,6 @@
+#if canImport(BuddyTestCore)
+@testable import BuddyTestCore
+#endif
 import AppKit
 import SwiftUI
 
@@ -51,12 +54,19 @@ private final class PanelPreferences: UserDefaults {
         }
         try await verify("initial messages")
         let scroll = hosting.view.enclosingScrollView!
+        precondition(!scroll.drawsBackground && !scroll.contentView.drawsBackground,
+                     "The content must not cover the native panel material")
+        if #available(macOS 26.0, *) {
+            let glass = scroll.window?.contentView?.subviews.compactMap { $0 as? NSGlassEffectView }
+            precondition(glass?.count == 1 && glass?.first?.contentView === scroll,
+                         "The real status panel must keep one glass surface around the scroll view")
+        }
         scroll.contentView.scroll(to:NSPoint(x:0,y:75));scroll.reflectScrolledClipView(scroll.contentView)
         model.reminders.setMessagesEnabled(false)
         try await verify("messages disabled after scrolling")
-        model.showDailyTokenUsage = false
+        model.panelSettings.showDailyTokenUsage = false
         try await verify("chart hidden")
-        model.showDailyTokenUsage = true
+        model.panelSettings.showDailyTokenUsage = true
         try await verify("chart restored")
         model.reminders.setMessagesEnabled(true)
         try await verify("messages restored")

@@ -44,6 +44,7 @@ private final class PreviewPreferences: UserDefaults {
     var subscription: AnyCancellable?
     private var lastStatusKey = ""
     var appearanceObservation: NSKeyValueObservation?
+    private var appearanceSubscription: AnyCancellable?
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CommandLine.arguments.contains("--self-test") { selfTest(); return }
         if CommandLine.arguments.contains("--snapshot") { snapshot();return }
@@ -51,6 +52,9 @@ private final class PreviewPreferences: UserDefaults {
         if let existing = others.first, !CommandLine.arguments.contains("--ui-check"), !CommandLine.arguments.contains("--performance-check") { existing.activate(options:[]);NSApp.terminate(nil);return }
         if CommandLine.arguments.contains("--ui-check"), !others.isEmpty {
             fputs("Native checks must use a separate validation bundle identity while Buddy is running.\n",stderr);exit(1)
+        }
+        appearanceSubscription = model.appearance.$mode.removeDuplicates().sink { mode in
+            NSApp.appearance = mode.nativeAppearance
         }
         windowPresentation.finishedLaunching(initialWindowPlanned:CommandLine.arguments.contains("--show-settings") || CommandLine.arguments.contains("--show-challenge"))
         item = NSStatusBar.system.statusItem(withLength:34)
@@ -205,10 +209,10 @@ private final class PreviewPreferences: UserDefaults {
     }
     func updateStatus() {
         let dark = item.button?.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
-        let key = "\(model.window?.remaining ?? -1)|\(model.window?.countdown(now:model.now) ?? "—")|\(model.credits ?? -1)|\(model.stale)|\(dark)|\(model.menuShowsPercentage)|\(model.menuBarTheme.rawValue)"
+        let key = "\(model.window?.remaining ?? -1)|\(model.window?.countdown(now:model.now) ?? "—")|\(model.credits ?? -1)|\(model.stale)|\(dark)|\(model.panelSettings.menuShowsPercentage)|\(model.panelSettings.menuBarTheme.rawValue)"
         guard key != lastStatusKey else { return }
         lastStatusKey = key
-        item.button?.image = DuoDrawing.image(size:.init(width:30,height:24),window:model.window,credits:model.credits,now:model.now,menu:true,stale:model.stale,dark:dark,menuShowsPercentage:model.menuShowsPercentage,menuTheme:model.menuBarTheme)
+        item.button?.image = DuoDrawing.image(size:.init(width:30,height:24),window:model.window,credits:model.credits,now:model.now,menu:true,stale:model.stale,dark:dark,menuShowsPercentage:model.panelSettings.menuShowsPercentage,menuTheme:model.panelSettings.menuBarTheme)
         let remaining = model.window.map { String(format:"%.0f%%",$0.remaining) } ?? L("未知", "Unknown")
         let reset = model.window?.countdown(now:model.now) ?? "—"
         let credits = model.credits.map(String.init) ?? L("未知", "Unknown")
@@ -233,7 +237,8 @@ private final class PreviewPreferences: UserDefaults {
     }
     @objc func wake() { model.refresh(includeStatistics:false);model.reminders.check(force:true);model.challenge.check(force:true);UpdateManager.shared.networkRecovered();UpdateManager.shared.check(manual:false) }
     func showSettings() {
-        login.refresh();closePopover()
+        if settingsPage == .general { login.refresh() }
+        closePopover()
         if settingsWindow == nil {
             let visible = NSScreen.main?.visibleFrame
             let height = SettingsView.fittedHeight(for:.overview,availableHeight:visible?.height ?? SettingsView.height+80)
@@ -245,7 +250,7 @@ private final class PreviewPreferences: UserDefaults {
             w.contentMaxSize = NSSize(width:CGFloat.greatestFiniteMagnitude,height:CGFloat.greatestFiniteMagnitude)
             w.collectionBehavior.insert(.fullScreenNone)
             w.titlebarAppearsTransparent = true;w.titlebarSeparatorStyle = .none
-            let hosting = NSHostingView(rootView:SettingsView(model:model,openChallenge:{ [weak self] in self?.showChallenge() },login:self.login,
+            let hosting = NSHostingView(rootView:SettingsView(model:model,login:self.login,
                 pageChanged:{ [weak self] page in self?.selectMainPage(page) }))
             hosting.sizingOptions = []
             hosting.autoresizingMask = [.width,.height]

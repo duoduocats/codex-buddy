@@ -7,7 +7,6 @@ import Darwin
 // credential provider that always returns nil. Never part of the shipping app.
 @MainActor enum PerformanceHarness {
     static weak var selection: ChartSelection?
-    static let range = UsageChartRange()
 }
 
 @MainActor final class BenchmarkDelegate: NSObject, NSApplicationDelegate {
@@ -46,10 +45,10 @@ import Darwin
         let preferences = UserDefaults(suiteName:suite)!
         preferences.removePersistentDomain(forName:suite)
         model = AppModel(preferences:preferences,client:UsageClient(credentialProvider:{ nil }))
-        model.menuBarTheme = .duoDuoCat
+        model.panelSettings.menuBarTheme = .duoDuoCat
         model.start(demo:true)
         hoverIDs = model.statistics!.history(days:30,now:model.now).map(\.id)
-        PerformanceHarness.range.days = 30
+        model.panelSettings.dailyTokenRange = .days30
         item = NSStatusBar.system.statusItem(withLength:34)
         hosting = NSHostingController(rootView:UsageView(model:model,settings:{}))
         hosting.sizingOptions = []
@@ -115,14 +114,14 @@ import Darwin
         if phase == 2 {
             PerformanceHarness.selection?.update(hoverIDs[operations % hoverIDs.count])
         } else if phase == 3 {
-            PerformanceHarness.range.days = [7,14,30][operations % 3]
+            model.panelSettings.dailyTokenRange = DailyTokenRange.allCases[operations % DailyTokenRange.allCases.count]
         } else if panel.isShown { panel.close() } else { showPanel() }
         // Force native view work even if the desktop is locked/occluded.
         // This does not inject OS input events or access the user's data.
         hosting.view.layoutSubtreeIfNeeded();hosting.view.displayIfNeeded()
     }
     private func makeSnapshots(directory:String) {
-        let cases = [(7,"left"),(7,"right"),(14,"left"),(14,"right"),(30,"left"),(30,"right")]
+        let cases = DailyTokenRange.allCases.flatMap { range in [(range,"left"),(range,"right")] }
         guard snapshotIndex < cases.count else { finish();return }
         if snapshotIndex == 0 {
             let daily = model.statistics!.history(days:30,now:model.now).enumerated().map { index,row in
@@ -132,8 +131,9 @@ import Darwin
                 longestRunningTurnSec:22_500,longestStreakDays:24,currentStreakDays:9,daily:daily)
             try! FileManager.default.createDirectory(atPath:directory,withIntermediateDirectories:true)
         }
-        let (days,edge) = cases[snapshotIndex]
-        PerformanceHarness.range.days = days
+        let (range,edge) = cases[snapshotIndex]
+        let days = range.rawValue
+        model.panelSettings.dailyTokenRange = range
         showPanel()
         DispatchQueue.main.asyncAfter(deadline:.now()+0.4) {
             let rows = self.model.statistics!.history(days:days,now:self.model.now)

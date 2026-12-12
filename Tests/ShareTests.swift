@@ -1,5 +1,9 @@
+#if canImport(BuddyTestCore)
+@testable import BuddyTestCore
+#endif
 import AppKit
 import ImageIO
+import QuartzCore
 
 @main struct ShareTests {
     static func check(_ condition:Bool,_ message:String) {
@@ -37,7 +41,7 @@ import ImageIO
         }
         print("Native tooltip placement tests passed: chart endpoints, near edges, center, vertical bounds, large content, narrow plots, shifted bounds")
     }
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         NSApplication.shared.setActivationPolicy(.accessory)
         var calendar = Calendar(identifier:.gregorian);calendar.timeZone = .autoupdatingCurrent
         let now = calendar.date(from:DateComponents(year:2026,month:9,day:30,hour:12))!
@@ -109,7 +113,88 @@ import ImageIO
                 board.releaseGlobally()
             }
         }
-        print("Native sharing tests passed: 7/14/30-day images, light/dark, PNG dimensions and metadata, atomic save, isolated clipboard")
+        let weekly = LimitWindow(usedPercent:41,windowDurationMins:10_080,resetsAt:now.addingTimeInterval(86_400).timeIntervalSince1970)
+        let summary = UsageQuotaSummary(window:weekly,credits:3,now:now)
+        let contents: [UsageShareButton.Content] = [.daily(statistics:statistics,days:14),.weekly(summary)]
+        for content in contents {
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            var copies = 0
+            var openedPanel = false
+            let share = UsageShareButton(content:content,now:now,dark:false,quickCopy:true,
+                presentationChanged:{ if $0 { openedPanel = true } },
+                copyImage:{ image in copies += 1;return image.copy(to:board) })
+            let coordinator = share.makeCoordinator()
+            let button = UsageShareControl(frame:.zero)
+            button.configure(quickCopy:true,enabled:true)
+            check(button.symbolName == "square.and.arrow.up","Quick share uses the share icon at rest")
+            button.setHovered(true)
+            check(button.symbolName == "doc.on.doc" && button.image != nil,"Quick share shows a copy icon on hover")
+            button.setHovered(false)
+            check(button.symbolName == "square.and.arrow.up","Leaving before copying immediately restores the share icon")
+            button.setHovered(true)
+            coordinator.share(button)
+            check(copies == 1 && !openedPanel && board.data(forType:.png).flatMap(NSBitmapImageRep.init(data:))?.pixelsWide == 760,
+                  "Quick sharing must copy exactly one rendered image without opening a share menu")
+            check(button.symbolName == "checkmark","The checkmark requires a successful copy")
+            try await Task.sleep(nanoseconds:1_550_000_000)
+            check(button.symbolName == "doc.on.doc","After the checkmark, a hovered button still shows copy")
+            button.showCopied()
+            button.setHovered(false)
+            check(button.symbolName == "square.and.arrow.up","Leaving during copy feedback immediately restores the share icon")
+            button.setHovered(true)
+            check(button.symbolName == "doc.on.doc","Returning before the original feedback deadline shows copy, not the old checkmark")
+            button.configure(quickCopy:false,enabled:true)
+            button.setHovered(true)
+            check(button.symbolName == "square.and.arrow.up","Normal sharing keeps its icon on hover")
+        }
+        check(UsageImageExporter.weeklyFilename(now:now) == "Codex-Buddy-weekly-limit-2026-09-30.png",
+              "Weekly exports must use a distinct filename")
+        for dark in [false,true] {
+            guard let image = UsageImageExporter.renderWeekly(summary,dark:dark),
+                  let bitmap = NSBitmapImageRep(data:image.png) else { fatalError("Weekly summary must render in both appearances") }
+            check(bitmap.pixelsWide == 760 && bitmap.pixelsHigh >= 440,
+                  "Weekly images must include the same 160-point quota dial and summary as the panel")
+            // An unsupported AppKit view renders as a yellow placeholder in ImageRenderer.
+            // Check the dial region separately from the blue percentage on the right.
+            var dialInk = 0, placeholder = 0
+            for y in stride(from:110,to:420,by:4) {
+                for x in stride(from:40,to:348,by:4) {
+                    guard let pixel = bitmap.colorAt(x:x,y:y)?.usingColorSpace(.sRGB) else { continue }
+                    if pixel.blueComponent - pixel.redComponent > 0.4 { dialInk += 1 }
+                    if pixel.redComponent > 0.92 && pixel.greenComponent > 0.65 && pixel.blueComponent < 0.15 {
+                        placeholder += 1
+                    }
+                }
+            }
+            check(dialInk > 90 && placeholder == 0,"Weekly sharing must render the blue dial without missing-view placeholders")
+        }
+        let previewButtons = [UsageShareControl(frame:.zero),UsageShareControl(frame:.zero)]
+        for button in previewButtons {
+            button.configure(quickCopy:false,enabled:true,tracksHover:false)
+            button.configure(quickCopy:true,enabled:true,tracksHover:false)
+            check(button.symbolName == "doc.on.doc" && button.contentTintColor == .controlAccentColor,
+                  "Enabling quick sharing must briefly highlight each preview button")
+            button.setHovered(true)
+        }
+        try await Task.sleep(nanoseconds:950_000_000)
+        check(previewButtons.allSatisfy { $0.symbolName == "square.and.arrow.up" && $0.contentTintColor == nil },
+              "Both icons return to share even if the pointer is over the read-only preview")
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:80,height:60),styleMask:.borderless,backing:.buffered,defer:false)
+        let animatedButton = UsageShareControl(frame:NSRect(x:16,y:16,width:20,height:20))
+        animatedButton.wantsLayer = true
+        window.contentView?.addSubview(animatedButton)
+        animatedButton.configure(quickCopy:true,enabled:true)
+        animatedButton.setHovered(true)
+        let transition = animatedButton.layer?.animation(forKey:UsageShareMotion.symbolFadeKey) as? CATransition
+        check(transition?.type == .fade && transition?.duration == UsageShareMotion.fadeDuration,
+              "Changing a share icon in a window must start the native fade")
+        animatedButton.configure(quickCopy:true,enabled:true,reduceMotion:true)
+        animatedButton.setHovered(false)
+        check(animatedButton.symbolName == "square.and.arrow.up" &&
+              animatedButton.layer?.animation(forKey:UsageShareMotion.symbolFadeKey) == nil,
+              "Reduce Motion bypasses the fade and leaves the correct icon")
+        print("Native sharing tests passed: image export, isolated clipboard, hover and successful-copy feedback")
         checkTooltipPlacement()
     }
 }

@@ -4,6 +4,7 @@ import AppKit
 struct BuddyPetStoreView: View {
     @ObservedObject var store: ThemeStoreModel
     @ObservedObject var updates: UpdateManager
+    @FocusState private var searchFocused: Bool
     @State private var page: PetStorePage = .discover
     @State private var search = ""
     @State private var installedSearch = ""
@@ -17,20 +18,20 @@ struct BuddyPetStoreView: View {
 
     var body: some View {
         VStack(spacing:0) {
-            header.padding(.horizontal,28).padding(.top,18).padding(.bottom,12)
+            header.padding(.horizontal,BuddyLayout.pageInset).padding(.top,20).padding(.bottom,12)
             ScrollView {
                 VStack(alignment:.leading,spacing:18) {
-                    if let theme = store.selected { detail(theme) }
+                    if let theme = store.selected { detail(theme).padding(20).buddySurface() }
                     else {
                         switch page {
                         case .discover, .favorites:
                             BuddyPetDiscoverView(store:store,search:search,sourceFilter:$sourceFilter,
                                 sortByInstalls:$sortByInstalls,favoritesOnly:page == .favorites)
-                        case .installed: installed
+                        case .installed: installed.padding(20).buddySurface()
                         case .sources: sources
                         }
                     }
-                }.padding(.horizontal,28).padding(.top,18).padding(.bottom,32)
+                }.padding(.horizontal,BuddyLayout.pageInset).padding(.top,4).padding(.bottom,20)
                     .frame(maxWidth:.infinity,alignment:.leading)
             }
             if store.modifyingLocalLibrary {
@@ -41,13 +42,11 @@ struct BuddyPetStoreView: View {
                 }.font(.system(size:13)).padding(16).background(Color.accentColor.opacity(0.08))
             }
             if let notice = store.notice { noticeRow(notice) }
-            BuddyBottomNavigation(items:PetStorePage.allCases.map {
+            BuddyPageRail(items:PetStorePage.allCases.map {
                 BuddyNavigationItem(id:$0.rawValue,title:$0.title,symbol:$0.symbol)
             },selection:Binding(get:{page.rawValue},set:{if let next=PetStorePage(rawValue:$0) {page=next}}),
-                accessibilityPrefix:"pets-tab-",accessibilityLabel:L("宠物页面", "Pet pages"),
+                prefix:"pets-tab-",title:L("宠物页面", "Pet pages"),
                 onSelect:{_ in store.select(nil);store.notice=nil})
-                .frame(width:528,height:60).padding(.top,8).padding(.bottom,14)
-                .frame(maxWidth:.infinity)
         }.disabled(store.modifyingLocalLibrary || updates.installing)
             .sheet(isPresented:$addingSource) { PetSourceSheet(store:store) }
             .sheet(isPresented:$showingGuide) {
@@ -90,22 +89,20 @@ struct BuddyPetStoreView: View {
             Button { if page == .installed { store.refreshLibrary() } else { store.refresh() } } label: {
                 Image(systemName:"arrow.clockwise").font(.system(size:18)).frame(width:38,height:38)
                     .contentShape(RoundedRectangle(cornerRadius:9))
-            }.buttonStyle(.plain).background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:9))
-                .overlay(RoundedRectangle(cornerRadius:9).stroke(Color.primary.opacity(0.10),lineWidth:0.7))
+            }.buttonStyle(.plain).buddySurface(radius:BuddyLayout.fieldRadius)
                 .disabled(page != .installed && store.loading).accessibilityLabel(L("刷新宠物", "Refresh pets"))
         }
     }
     private func searchField(_ prompt:String,text:Binding<String>) -> some View {
         HStack(spacing:8) {
             Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-            TextField(prompt,text:text).textFieldStyle(.plain).accessibilityLabel(prompt)
+            TextField(prompt,text:text).textFieldStyle(.plain).focused($searchFocused).accessibilityLabel(prompt)
             if !text.wrappedValue.isEmpty {
                 Button { text.wrappedValue="" } label:{Image(systemName:"xmark.circle.fill")}
                     .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(L("清除搜索", "Clear search"))
             }
-        }.font(.system(size:14)).padding(.horizontal,12).frame(height:38)
-            .background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:9))
-            .overlay(RoundedRectangle(cornerRadius:9).stroke(Color.primary.opacity(0.13),lineWidth:0.7))
+        }.font(.system(size:14)).padding(.horizontal,14).frame(height:40)
+            .buddyField(focused:searchFocused)
     }
 
     private func detail(_ theme:PetTheme) -> some View {
@@ -130,7 +127,7 @@ struct BuddyPetStoreView: View {
     private func detailInformation(_ theme:PetTheme) -> some View {
         VStack(alignment:.leading,spacing:20) {
             HStack(alignment:.top) {
-                Text(theme.name).font(.system(size:32,weight:.bold)).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+                Text(theme.name).font(.system(size:26,weight:.semibold)).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
                 Spacer(minLength:12)
                 PetFavoriteButton(theme:theme,store:store)
             }
@@ -221,8 +218,8 @@ struct BuddyPetStoreView: View {
     }
     private var sources: some View {
         VStack(alignment:.leading,spacing:14) {
-            sourceGroup(L("内置来源", "Built-in sources"),builtIn:true)
-            sourceGroup(L("自定义来源", "Custom sources"),builtIn:false).padding(.top,10)
+            sourceGroup(L("内置来源", "Built-in sources"),builtIn:true).padding(20).buddySurface()
+            sourceGroup(L("自定义来源", "Custom sources"),builtIn:false).padding(20).buddySurface()
         }
     }
     private func sourceGroup(_ title:String,builtIn:Bool) -> some View {
@@ -230,7 +227,7 @@ struct BuddyPetStoreView: View {
         let filtered=all.filter { sourceSearch.isEmpty || ($0.name+" "+$0.websiteURL.absoluteString).localizedCaseInsensitiveContains(sourceSearch) }
         return VStack(alignment:.leading,spacing:0) {
             HStack {
-                Text(title).font(.system(size:16,weight:.semibold))
+                BuddySectionTitle(title:title,symbol:builtIn ? "square.stack.3d.up" : "link")
                 if builtIn { Text("\(all.count)").font(.system(size:12)).foregroundStyle(.secondary) }
                 Spacer()
                 if !builtIn { Text("\(all.count) / 8").font(.system(size:12)).foregroundStyle(.secondary) }
@@ -238,7 +235,7 @@ struct BuddyPetStoreView: View {
             Divider()
             ForEach(filtered) { source in
                 HStack(spacing:18) {
-                    Image(systemName:"globe").font(.system(size:21)).foregroundStyle(Color.accentColor.opacity(0.7)).frame(width:30)
+                    Image(systemName:"globe").font(.system(size:16)).foregroundStyle(BuddyPalette.accent).frame(width:32,height:32).background(BuddyPalette.selection,in:Circle())
                     VStack(alignment:.leading,spacing:3) {
                         Text(source.name).font(.system(size:14,weight:.semibold)).lineLimit(1)
                         Text(store.sourceErrors[source.id].map { $0+(store.cachedSources.contains(source.id) ? L(" · 本机缓存", " · cached") : "") } ?? sourceLocation(source))
@@ -255,7 +252,7 @@ struct BuddyPetStoreView: View {
                     }
                     Toggle(source.name,isOn:Binding(get:{source.enabled},set:{store.setEnabled(source,$0)})).labelsHidden()
                         .toggleStyle(OverviewSwitchStyle(title:L("启用来源", "Enable source ")+source.name)).frame(width:48)
-                }.frame(minHeight:42).padding(.vertical,1)
+                }.frame(minHeight:50).padding(.vertical,3)
                 Divider()
             }
             if filtered.isEmpty {

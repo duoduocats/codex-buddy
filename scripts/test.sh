@@ -4,6 +4,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TEST_BUILD="${TEST_BUILD_DIR:-$(mktemp -d /private/tmp/codex-buddy-tests.XXXXXX)}"
 mkdir -p "$TEST_BUILD"
 swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 \
+  "$ROOT/Sources/Localization.swift" "$ROOT/Sources/ResetAnnouncements.swift" "$ROOT/Sources/ResetCalendarSchedule.swift" "$ROOT/Tests/ResetCalendarScheduleTests.swift" -o "$TEST_BUILD/reset-calendar-tests"
+"$TEST_BUILD/reset-calendar-tests"
+swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 \
   "$ROOT/Sources/BuddyNavigationMotion.swift" "$ROOT/Tests/BuddyNavigationMotionTests.swift" -o "$TEST_BUILD/navigation-motion-tests"
 "$TEST_BUILD/navigation-motion-tests"
 swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 \
@@ -37,7 +40,7 @@ swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 \
   "$ROOT/Sources/RefreshPolicy.swift" "$ROOT/Sources/Localization.swift" "$ROOT/Sources/Statistics.swift" "$ROOT/Sources/Usage.swift" "$ROOT/Tests/StatisticsTests.swift" -o "$TEST_BUILD/statistics-tests"
 "$TEST_BUILD/statistics-tests"
 swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -framework AppKit -framework ServiceManagement -framework UserNotifications \
-  "$ROOT/Sources/RefreshPolicy.swift" "$ROOT/Sources/Localization.swift" "$ROOT/Sources/MenuBarTheme.swift" "$ROOT/Sources/Statistics.swift" "$ROOT/Sources/Usage.swift" "$ROOT/Sources/UsageForecast.swift" "$ROOT/Sources/UsageForecastResearch.swift" "$ROOT/Sources/ResetAnnouncements.swift" "$ROOT/Sources/ResetReminders.swift" "$ROOT/Sources/TiboChallenge.swift" "$ROOT/Sources/Model.swift" "$ROOT/Tests/ModelTests.swift" -o "$TEST_BUILD/model-tests"
+  "$ROOT/Sources/RefreshPolicy.swift" "$ROOT/Sources/Localization.swift" "$ROOT/Sources/MenuBarTheme.swift" "$ROOT/Sources/Statistics.swift" "$ROOT/Sources/Usage.swift" "$ROOT/Sources/UsageForecast.swift" "$ROOT/Sources/UsageForecastResearch.swift" "$ROOT/Sources/ResetAnnouncements.swift" "$ROOT/Sources/ResetReminders.swift" "$ROOT/Sources/TiboChallenge.swift" "$ROOT/Sources/PanelSettings.swift" "$ROOT/Sources/ResetCalendarSchedule.swift" "$ROOT/Sources/ResetTimeline.swift" "$ROOT/Sources/Model.swift" "$ROOT/Tests/ModelTests.swift" -o "$TEST_BUILD/model-tests"
 "$TEST_BUILD/model-tests"
 swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -framework AppKit -framework UserNotifications \
   "$ROOT/Sources/Localization.swift" "$ROOT/Sources/ResetAnnouncements.swift" "$ROOT/Sources/ResetReminders.swift" "$ROOT/Tests/ResetReminderTests.swift" -o "$TEST_BUILD/reset-tests"
@@ -51,41 +54,41 @@ swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -target ar
 swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -framework AppKit \
   "$ROOT/Sources/Localization.swift" "$ROOT/Sources/UpdatePolicy.swift" "$ROOT/Sources/UpdateInstaller.swift" "$ROOT/Sources/Updates.swift" "$ROOT/Tests/UpdateManagerTests.swift" -o "$TEST_BUILD/update-tests"
 "$TEST_BUILD/update-tests"
-SHARE_SOURCES=()
+# All native test executables exercise the same implementation. Compile the
+# app code once into a test-only static library and link isolated entry points.
+CORE_SOURCES=()
 for file in "$ROOT"/Sources/*.swift "$ROOT"/Sources/Pets/*.swift; do
-  [[ "$file" == */main.swift ]] || SHARE_SOURCES+=("$file")
+  [[ "$file" == */main.swift ]] || CORE_SOURCES+=("$file")
 done
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/SettingsServicesTests.swift" -o "$TEST_BUILD/settings-services-tests"
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/PetCloudLibraryTests.swift" -o "$TEST_BUILD/cloud-pet-tests"
+NATIVE_FLAGS=(-module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -parse-as-library
+  -target arm64-apple-macosx13.0 -Osize -framework AppKit -framework SwiftUI
+  -framework Charts -framework ServiceManagement -framework UserNotifications)
+swiftc "${NATIVE_FLAGS[@]}" -enable-testing -module-name BuddyTestCore \
+  -emit-module -emit-module-path "$TEST_BUILD/BuddyTestCore.swiftmodule" \
+  -emit-library -static "${CORE_SOURCES[@]}" -o "$TEST_BUILD/libBuddyTestCore.a"
+
+build_native_test() {
+  local executable="$1"
+  shift
+  swiftc "${NATIVE_FLAGS[@]}" -I "$TEST_BUILD" -L "$TEST_BUILD" -lBuddyTestCore \
+    "$@" -o "$TEST_BUILD/$executable"
+}
+
+build_native_test settings-services-tests "$ROOT/Tests/SettingsServicesTests.swift"
+build_native_test cloud-pet-tests "$ROOT/Tests/PetCloudLibraryTests.swift"
 "$TEST_BUILD/cloud-pet-tests"
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/ApplicationStorageTests.swift" -o "$TEST_BUILD/application-storage-tests"
+build_native_test application-storage-tests "$ROOT/Tests/ApplicationStorageTests.swift"
 "$TEST_BUILD/application-storage-tests"
 "$TEST_BUILD/settings-services-tests"
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/UsageTrendsPresentationTests.swift" -o "$TEST_BUILD/trend-presentation-tests"
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/UsageForecastPresentationTests.swift" -o "$TEST_BUILD/forecast-presentation-tests"
+build_native_test trend-presentation-tests "$ROOT/Tests/UsageTrendsPresentationTests.swift"
+build_native_test forecast-presentation-tests "$ROOT/Tests/UsageForecastPresentationTests.swift"
 "$TEST_BUILD/forecast-presentation-tests"
 "$TEST_BUILD/trend-presentation-tests"
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -O -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/ShareTests.swift" -o "$TEST_BUILD/share-tests"
+build_native_test share-tests "$ROOT/Tests/ShareTests.swift"
 "$TEST_BUILD/share-tests" "$ROOT/Resources/AppIcon.icns" "$ROOT/Resources/BuddyMark.png"
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/PanelLayoutTests.swift" -o "$TEST_BUILD/panel-layout-tests"
+build_native_test panel-layout-tests "$ROOT/Tests/PanelLayoutTests.swift"
 "$TEST_BUILD/panel-layout-tests"
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/OverviewTests.swift" -o "$TEST_BUILD/overview-tests"
+build_native_test overview-tests "$ROOT/Tests/OverviewTests.swift"
 "$TEST_BUILD/overview-tests"
 
 swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 \
@@ -94,11 +97,7 @@ swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 \
 bash "$ROOT/scripts/validate-feeds.sh"
 python3 "$ROOT/scripts/test-feed-publisher.py"
 
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -target arm64-apple-macosx13.0 -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT"/Tests/Pets/*.swift -o "$TEST_BUILD/pet-store-tests"
+build_native_test pet-store-tests "$ROOT"/Tests/Pets/*.swift
 "$TEST_BUILD/pet-store-tests"
-
-swiftc -module-cache-path "$TEST_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
-  -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SHARE_SOURCES[@]}" "$ROOT/Tests/PetTagNetworkTests.swift" -o "$TEST_BUILD/tag-network-tests"
+build_native_test tag-network-tests "$ROOT/Tests/PetTagNetworkTests.swift"
 "$TEST_BUILD/tag-network-tests" "$ROOT/Tests/Pets/tag-binding-vectors.json"

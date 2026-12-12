@@ -44,3 +44,7 @@ The app checks about every 15 minutes while running, including startup and wake 
 根 revision 随每次改动递增；更正、完成或取消同一事件保留 ID 并递增记录 revision；保留历史记录，不降低修订。上限 128 KB / 84 条记录，失败保留已确认缓存。首日基线仅含公开文字和原帖链接。关闭“消息通知”或对应类型停止获取和展示，活动关闭时隐藏入口并关闭窗口；“系统提醒”只控制推送，使用同一消息选择，活动改进也可推送。活动结束后保留设置中的历史入口。
 
 `bash scripts/validate-feeds.sh` 调用客户端解码器，可传入两份候选文件路径和上一版文件目录来检查修订。监测和发布参见 [维护说明](../docs/TIBO-MONITOR.md)。
+
+### 重置日历元数据
+
+在已核实的重置公告上可选填 `calendarKind`，一次性额度重置为 `quotaReset`，预存重置券为 `bankedReset`。普通 credits 补偿不标为重置券。有准确时间时使用 UTC 的 `scheduledAt`。只有日期时可在 `type: "message"` 上填写 `"scheduledDay":{"date":"2026-12-03","timeZone":"America/Los_Angeles"}`。若原文明示大约某时刻，可给 `message` 记录填写 UTC 的 `scheduledAround`，界面显示“左右”。三种时间精度互斥。该日期按来源时区原样展示。未定日期的计划省略两者。后续公告使用 `relatedEventID` 关联原事件。变更现有记录应递增 revision。

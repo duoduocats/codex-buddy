@@ -110,7 +110,7 @@ enum PreviewMessageScenario: String,CaseIterable,Identifiable {
             primary:LimitWindow(usedPercent:32,windowDurationMins:10080,resetsAt:now.addingTimeInterval(396000).timeIntervalSince1970),
             secondary:nil,planType:"demo"),rateLimitsByLimitId:nil,rateLimitResetCredits:ResetCredits(availableCount:3))
         model.statistics = .demo(now:now)
-        model.menuBarTheme = .duoDuoCat
+        model.panelSettings.menuBarTheme = .duoDuoCat
         model.reminders.useDemo(now:now,status:.scheduled)
         notificationEvent = model.reminders.upcoming
         updates = Self.manager(scenario:.ready,notes:{})
@@ -196,7 +196,7 @@ struct PreviewMenuBar:View {
     var body:some View {
         HStack(spacing:18) {
             Image(nsImage:DuoDrawing.image(size:NSSize(width:30,height:24),window:model.window,credits:model.credits,
-                now:model.now,menu:true,dark:dark,menuShowsPercentage:model.menuShowsPercentage,menuTheme:model.menuBarTheme))
+                now:model.now,menu:true,dark:dark,menuShowsPercentage:model.panelSettings.menuShowsPercentage,menuTheme:model.panelSettings.menuBarTheme))
                 .frame(width:34,height:24)
             Spacer()
             Image(systemName:"wifi").font(.system(size:14,weight:.medium))
@@ -330,8 +330,8 @@ final class PreviewWindow:NSWindow {
         let snapshot = value("--output")
         let state = PreviewState(dark:args.contains("--dark"))
         self.state = state
-        if args.contains("--reset-details") { state.model.showResetDetails = true;state.model.resetCreditDetails = .demo(now:state.model.now,count:state.model.credits ?? 2) }
-        if args.contains("--nearest-reset") { state.model.resetDetailsOnlySoonest = true }
+        if args.contains("--reset-details") { state.model.panelSettings.showResetDetails = true;state.model.resetCreditDetails = .demo(now:state.model.now,count:state.model.credits ?? 2) }
+        if args.contains("--nearest-reset") { state.model.panelSettings.resetDetailsOnlySoonest = true }
         if let directory = value("--share-output") {
             let destination = URL(fileURLWithPath:directory,isDirectory:true)
             try! FileManager.default.createDirectory(at:destination,withIntermediateDirectories:true)

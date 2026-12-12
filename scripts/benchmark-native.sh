@@ -16,21 +16,17 @@ needle='    @Published var hovered: String?\n'
 assert chart.count(needle)==1
 chart=chart.replace(needle, needle+'    init() { PerformanceHarness.selection = self }\n', 1)
 (build/'UsageChart.swift').write_text(chart)
-views=(root/'Sources/Views.swift').read_text()
-needle='    @StateObject private var chartRange = UsageChartRange()'
-assert views.count(needle)==1
-(build/'Views.swift').write_text(views.replace(needle,'    @ObservedObject private var chartRange = PerformanceHarness.range',1))
 (build/'main.swift').write_bytes((root/'scripts/benchmarks/native.swift').read_bytes())
 PY
 SOURCES=()
 for file in "$ROOT"/Sources/*.swift "$ROOT"/Sources/Pets/*.swift; do
-  case "$file" in */main.swift|*/UsageChart.swift|*/Views.swift) ;; *) SOURCES+=("$file");; esac
+  case "$file" in */main.swift|*/UsageChart.swift) ;; *) SOURCES+=("$file");; esac
 done
 swiftc -module-cache-path "$BENCH_BUILD/module-cache" -swift-version 5 -Osize -target arm64-apple-macosx13.0 \
   -framework AppKit -framework SwiftUI -framework Charts -framework ServiceManagement -framework UserNotifications \
-  "${SOURCES[@]}" "$BENCH_BUILD/UsageChart.swift" "$BENCH_BUILD/Views.swift" "$BENCH_BUILD/main.swift" \
+  "${SOURCES[@]}" "$BENCH_BUILD/UsageChart.swift" "$BENCH_BUILD/main.swift" \
   -o "$APP/Contents/MacOS/Benchmark"
-cp "$ROOT/Resources/BuddyHead.png" "$ROOT/Resources/AppIcon.icns" "$ROOT/Resources/BuddyMark.png" "$APP/Contents/Resources/"
+cp "$ROOT/Resources/BuddyHead.png" "$ROOT/Resources/ForecastBuddy.png" "$ROOT/Resources/PanelBuddy.png" "$ROOT/Resources/AppIcon.icns" "$ROOT/Resources/BuddyMark.png" "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

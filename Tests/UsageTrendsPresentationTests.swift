@@ -1,3 +1,6 @@
+#if canImport(BuddyTestCore)
+@testable import BuddyTestCore
+#endif
 import AppKit
 import SwiftUI
 import Combine
@@ -23,7 +26,7 @@ import Combine
         let original=state.data
         var changes=0
         let observation=state.objectWillChange.sink { changes += 1 }
-        for index in 1...20 { model.now=now.addingTimeInterval(Double(index)*30);model.menuShowsPercentage.toggle() }
+        for index in 1...20 { model.now=now.addingTimeInterval(Double(index)*30);model.panelSettings.menuShowsPercentage.toggle() }
         precondition(changes == 0 && state.data == original,"Quota ticks and same-day clock changes must not redraw trends")
         let annual=state.calendarData,annualRevision=state.calendarRevision
         state.range = .days90
@@ -141,6 +144,10 @@ import Combine
         }
         let gridGeometry=UsageTrendGridGeometry(columns:state.calendarData.columns.count,cell:12,gap:4.5)
         let dayFrames=gridGeometry.frames(in:state.calendarData)
+        for (day, frame) in dayFrames {
+            guard let entry = state.calendarIndex[day] else { fatalError("Every visible date needs a hover target") }
+            precondition(entry.cell.day == day && gridGeometry.rect(column:entry.column,row:entry.row) == frame)
+        }
         precondition(dayFrames.count == state.calendarData.columns.flatMap(\.cells).filter(\.insideRange).count)
         let nativeGrid=UsageTrendCalendarNativeView(frame:CGRect(origin:.zero,size:gridGeometry.size))
         var pressed:Date?
@@ -158,8 +165,11 @@ import Combine
         let children=nativeGrid.accessibilityChildren() as? [NSAccessibilityElement] ?? []
         precondition(children.count == dayFrames.count && children.contains {$0.accessibilityIdentifier() == "usage-calendar-day-2026-10-10"})
         interaction.clear()
-        let navigation=UsageNavigationState();navigation.configure(.trends);navigation.page = .display;navigation.configure(.trends)
-        precondition(navigation.page == .display && UsageSubpage.allCases.contains(.forecast),"Window reopen preserves the selected subpage and forecast remains independently reachable")
+        let navigation=UsageNavigationState()
+        precondition(navigation.page == .forecast && UsageSubpage.allCases == [.forecast, .trends],
+                     "Forecast must be the first tab and the default selection")
+        navigation.configure(.defaultPage);navigation.page = .trends;navigation.configure(.defaultPage)
+        precondition(navigation.page == .trends,"Window reopen preserves the selected usage subpage")
         model.statistics=stats(complete);state.grouping = .daily
         try await verifyRenderedAnchors(state:state,interaction:interaction)
         observation.cancel();overlayObservation.cancel()

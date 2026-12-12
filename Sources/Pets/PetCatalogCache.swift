@@ -5,7 +5,7 @@ import Foundation
 actor PetCatalogCache {
     static let shared = PetCatalogCache(directory:FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0]
         .appendingPathComponent("com.duoduocat.codexbuddy/Pets",isDirectory:true))
-    let directory: URL
+    nonisolated let directory: URL
     private struct PreviewFile { let bytes:Int;let date:Date }
     private var previewFiles:[String:PreviewFile]?
     init(directory: URL) { self.directory = directory.standardizedFileURL }

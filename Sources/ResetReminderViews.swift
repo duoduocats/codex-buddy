@@ -156,7 +156,7 @@ private struct MessageCenterCard: View {
         Button(action:open) {
             HStack(alignment:.top,spacing:10) {
                 Image(systemName:message.type == "activity" ? "calendar" : "arrow.clockwise.circle")
-                    .font(.system(size:19,weight:.medium)).foregroundStyle(Color.accentColor)
+                    .font(.system(size:19,weight:.medium)).foregroundStyle(BuddyPalette.accent)
                     .frame(width:28,height:30).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:5) {
                     HStack(alignment:.top,spacing:8) {
@@ -172,17 +172,17 @@ private struct MessageCenterCard: View {
                             .font(.system(size:11,weight:.medium)).monospacedDigit()
                     }
                     HStack(alignment:.top,spacing:6) {
-                        Text(shortTime).font(.system(size:10)).foregroundStyle(.secondary)
+                        Text(shortTime).font(.system(size:11)).foregroundStyle(BuddyPalette.secondary)
                             .fixedSize(horizontal:false,vertical:true)
                         Spacer(minLength:4)
                         if message.sourceURL != nil {
                             Text(message.type == "activity" ? L("查看活动 ›", "View activity ›") : L("查看原帖 ›", "View source ›"))
-                                .font(.system(size:10,weight:.medium)).foregroundStyle(Color.primary).fixedSize()
+                                .font(.system(size:11,weight:.medium)).foregroundStyle(BuddyPalette.accent).fixedSize()
                         }
                     }
                 }
             }.padding(12).frame(maxWidth:.infinity,alignment:.leading)
-                .background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                .background(BuddyPalette.selection,in:RoundedRectangle(cornerRadius:12,style:.continuous))
                 .contentShape(RoundedRectangle(cornerRadius:12,style:.continuous))
         }.buttonStyle(.plain)
             .accessibilityIdentifier("message-card-"+message.id)

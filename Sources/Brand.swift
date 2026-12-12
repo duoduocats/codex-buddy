@@ -2,6 +2,12 @@ import AppKit
 
 // Cache the frameless settings glyph and independent sharing artwork.
 enum BuddyBrand {
+    static let panelBuddy = Bundle.main.url(forResource:"PanelBuddy",withExtension:"png")
+        .flatMap { NSImage(contentsOf:$0) }
+    static func quotaInk(dark: Bool) -> NSColor {
+        dark ? NSColor(srgbRed:0.43,green:0.66,blue:1,alpha:1)
+             : NSColor(srgbRed:0.035,green:0.29,blue:0.88,alpha:1)
+    }
     static let activityCalendar = Bundle.main.url(forResource:"ActivityCalendar",withExtension:"png").flatMap { NSImage(contentsOf:$0) }
     static let applicationIcon: NSImage? = {
         guard let url = Bundle.main.url(forResource:"AppIcon",withExtension:"icns") else { return nil }
