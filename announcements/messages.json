@@ -908,21 +908,61 @@
     },
     {
       "id": "tibo-global-reset-2026-12-01",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
-      "status": "scheduled",
-      "publishedAt": "2026-12-01T06:13:00Z",
+      "status": "completed",
+      "publishedAt": "2026-12-02T04:44:00Z",
       "expiresAt": "2026-12-02T06:13:00Z",
       "timestampBasis": "source",
       "title": {
-        "zh": "全球额度重置计划",
-        "en": "Global quota reset planned"
+        "zh": "全球额度重置已完成",
+        "en": "Global quota reset complete"
       },
       "body": {
-        "zh": "Tibo 预计在北京时间 12 月 2 日上午 8 点左右进行全球额度重置（美西时间 12 月 1 日下午 4 点左右）。具体覆盖套餐尚未公布。",
-        "en": "Tibo expects a global quota reset around 4 p.m. Pacific time on December 1 (around 8 a.m. Beijing time on December 2). Eligible plans have yet to be announced."
+        "zh": "Tibo 确认，原定北京时间 12 月 2 日上午 8 点左右的全球额度重置已完成，推送耗时比预期更长。",
+        "en": "Tibo confirmed that the global quota reset planned for around 4 p.m. Pacific on December 1 was complete. Propagation took longer than expected."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2127647342405054646"
+      "sourceURL": "https://x.com/thsottiaux/status/2127987172976529572"
+    },
+    {
+      "id": "tibo-gpt-62-usage-compensation-2026-11-26",
+      "revision": 1,
+      "type": "message",
+      "status": "scheduled",
+      "publishedAt": "2026-11-26T02:50:00Z",
+      "expiresAt": "2026-11-27T02:50:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "GPT‑6.2 用量计费补偿计划",
+        "en": "GPT‑6.2 usage billing compensation plan"
+      },
+      "body": {
+        "zh": "Tibo 宣布修正 GPT‑6.2 Astra 和 Sol 的用量扣算问题，并将向 Go、Plus、Pro 和 Business 用户补发一次预存重置。",
+        "en": "Tibo announced a correction to GPT‑6.2 Astra and Sol usage accounting and planned one banked reset for Go, Plus, Pro and Business users."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2125784147889393806",
+      "appliesTo": {
+        "zh": "Go、Plus、Pro 和 Business 用户",
+        "en": "Go, Plus, Pro and Business users"
+      }
+    },
+    {
+      "id": "tibo-global-reset-2026-12-02",
+      "revision": 1,
+      "type": "message",
+      "status": "completed",
+      "publishedAt": "2026-12-02T04:44:00Z",
+      "expiresAt": "2026-12-04T08:00:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "下一轮额度重置按计划到期标记完成",
+        "en": "Follow-up quota reset marked complete after its deadline"
+      },
+      "body": {
+        "zh": "Tibo 预告在美西时间 12 月 2 日结束前再次重置额度。已按 EOD 计划到期自动标记完成。",
+        "en": "Tibo announced another quota reset by the end of December 2 Pacific time. Automatically marked complete after the estimated EOD deadline."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2127987172976529572"
     }
   ]
 }
