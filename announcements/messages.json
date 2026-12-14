@@ -963,6 +963,24 @@
         "en": "Tibo announced another quota reset by the end of December 2 Pacific time. Automatically marked complete after the estimated EOD deadline."
       },
       "sourceURL": "https://x.com/thsottiaux/status/2127987172976529572"
+    },
+    {
+      "id": "tibo-quota-reset-2026-12-11",
+      "revision": 1,
+      "type": "message",
+      "status": "completed",
+      "publishedAt": "2026-12-12T04:09:00Z",
+      "expiresAt": "2026-12-13T04:09:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "额度重置已完成",
+        "en": "Quota reset complete"
+      },
+      "body": {
+        "zh": "Tibo 确认，此前预告在美西时间 12 月 11 日晚上 8 点前进行的额度重置已完成。可在用量页查看当前账号额度。",
+        "en": "Tibo confirmed that the quota reset announced for December 11 by 8 p.m. Pacific was complete. Check the usage page for your account’s allowance."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2131602423676641488"
     }
   ]
 }
