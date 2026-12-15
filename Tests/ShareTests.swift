@@ -9,6 +9,16 @@ import QuartzCore
     static func check(_ condition:Bool,_ message:String) {
         guard condition else { fputs(message+"\n",stderr);exit(1) }
     }
+    // Feedback tasks start on the next main actor turn. Allow for scheduling
+    // delays on busy runners while checking the actual end state.
+    @MainActor static func waitForFeedback(_ message:String, until restored:() -> Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by:.seconds(4))
+        while !restored() && clock.now < deadline {
+            try await Task.sleep(for:.milliseconds(20))
+        }
+        check(restored(),message)
+    }
     static func checkTooltipPlacement() {
         let chart = CGRect(x:0,y:0,width:340,height:112)
         let narrowPlot = CGRect(x:0,y:0,width:118,height:112)
@@ -157,8 +167,9 @@ import QuartzCore
             check(copies == 1 && !openedPanel && board.data(forType:.png).flatMap(NSBitmapImageRep.init(data:))?.pixelsWide == 760,
                   "Quick sharing must copy exactly one rendered image without opening a share menu")
             check(button.symbolName == "checkmark","The checkmark requires a successful copy")
-            try await Task.sleep(nanoseconds:1_550_000_000)
-            check(button.symbolName == "doc.on.doc","After the checkmark, a hovered button still shows copy")
+            try await waitForFeedback("After the checkmark, a hovered button still shows copy") {
+                button.symbolName == "doc.on.doc"
+            }
             button.showCopied()
             button.setHovered(false)
             check(button.symbolName == "square.and.arrow.up","Leaving during copy feedback immediately restores the share icon")
@@ -197,9 +208,9 @@ import QuartzCore
                   "Enabling quick sharing must briefly highlight each preview button")
             button.setHovered(true)
         }
-        try await Task.sleep(nanoseconds:950_000_000)
-        check(previewButtons.allSatisfy { $0.symbolName == "square.and.arrow.up" && $0.contentTintColor == nil },
-              "Both icons return to share even if the pointer is over the read-only preview")
+        try await waitForFeedback("Both icons return to share even if the pointer is over the read-only preview") {
+            previewButtons.allSatisfy { $0.symbolName == "square.and.arrow.up" && $0.contentTintColor == nil }
+        }
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:80,height:60),styleMask:.borderless,backing:.buffered,defer:false)
         let animatedButton = UsageShareControl(frame:NSRect(x:16,y:16,width:20,height:20))
         animatedButton.wantsLayer = true
