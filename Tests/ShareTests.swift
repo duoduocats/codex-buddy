@@ -115,7 +115,27 @@ import QuartzCore
         }
         let weekly = LimitWindow(usedPercent:41,windowDurationMins:10_080,resetsAt:now.addingTimeInterval(86_400).timeIntervalSince1970)
         let summary = UsageQuotaSummary(window:weekly,credits:3,now:now)
-        let contents: [UsageShareButton.Content] = [.daily(statistics:statistics,days:14),.weekly(summary)]
+        let short = LimitWindow(usedPercent:22,windowDurationMins:300,resetsAt:now.addingTimeInterval(3600).timeIntervalSince1970)
+        let shortSummary = UsageQuotaSummary(window:short,credits:3,now:now)
+        let missing = UsageShareButton.Content.quota(.init(window:nil,credits:nil,now:now),title:"Loading")
+        check(!missing.available && missing.render(now:now,dark:false) == nil,"Do not share a missing quota")
+        let contents: [UsageShareButton.Content] = [
+            .daily(statistics:statistics,days:14),
+            .quota(summary,title:weekly.label), .quota(shortSummary,title:short.label)
+        ]
+        check(contents[1].title == weekly.label && contents[2].title == short.label,"Use the selected quota label")
+        check(contents[2].filename(now:now) == "Codex-Buddy-quota-2026-09-30.png",
+              "A five-hour quota must never be saved as a weekly limit")
+        let recovered = UsageShareControl(frame:.zero)
+        recovered.configure(quickCopy:true,enabled:true)
+        recovered.image = nil
+        recovered.configure(quickCopy:true,enabled:true)
+        check(recovered.image != nil,"Reinstall a missing button image even if the symbol name is unchanged")
+        recovered.setHovered(true)
+        recovered.configure(quickCopy:true,enabled:false)
+        check(recovered.image != nil && recovered.symbolName == "square.and.arrow.up","Disabled sharing keeps its rest icon")
+        recovered.configure(quickCopy:true,enabled:true)
+        check(recovered.symbolName == "square.and.arrow.up","Enabling data must not restore old hover state")
         for content in contents {
             let board = NSPasteboard.withUniqueName()
             defer { board.releaseGlobally() }
@@ -148,10 +168,10 @@ import QuartzCore
             button.setHovered(true)
             check(button.symbolName == "square.and.arrow.up","Normal sharing keeps its icon on hover")
         }
-        check(UsageImageExporter.weeklyFilename(now:now) == "Codex-Buddy-weekly-limit-2026-09-30.png",
+        check(UsageImageExporter.quotaFilename(now:now,weekly:true) == "Codex-Buddy-weekly-limit-2026-09-30.png",
               "Weekly exports must use a distinct filename")
         for dark in [false,true] {
-            guard let image = UsageImageExporter.renderWeekly(summary,dark:dark),
+            guard let image = UsageImageExporter.renderQuota(summary,title:weekly.label,dark:dark),
                   let bitmap = NSBitmapImageRep(data:image.png) else { fatalError("Weekly summary must render in both appearances") }
             check(bitmap.pixelsWide == 760 && bitmap.pixelsHigh >= 440,
                   "Weekly images must include the same 160-point quota dial and summary as the panel")

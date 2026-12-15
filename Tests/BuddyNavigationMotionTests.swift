@@ -10,6 +10,32 @@ import Foundation
               && visual.center+visual.width/2 <= geometry.width+allowance+0.000_001,"The lens has bounded visual overhang",line:line)
     }
     static func main() {
+        for height in [540.0, 600, 720, 1000] {
+            let sidebar = BuddyNavigationMotion.Sidebar(height:height-114,count:5)
+            let track = sidebar.geometry
+            let side = track.itemWidth
+            check(side >= 76 && side <= 96 && track.width <= height-114,"All five tiles fit below the logo")
+            for index in 0..<5 {
+                let start = CGPoint(x:side/2,y:track.center(index))
+                let press = sidebar.visual(start:start,location:start,reduceMotion:false)!
+                check(press.previewIndex==index && press.width > side && press.width == press.height,
+                      "Lift both dimensions of the pressed square without moving its center")
+                for destination in 0..<5 {
+                    let end = CGPoint(x:side/2,y:track.center(destination))
+                    let drag = sidebar.visual(start:start,location:end,reduceMotion:false)!
+                    check(drag.previewIndex==destination && drag.width==press.width && drag.height==press.height,
+                          "The vertical lens keeps one size in either direction")
+                    near(drag.center,track.center(destination),"Vertical tracking follows the pointer")
+                    let reduced = sidebar.visual(start:start,location:end,reduceMotion:true)!
+                    check(reduced.width==side && reduced.height==side && reduced.previewIndex==destination,
+                          "Reduce Motion removes the lift without disabling selection")
+                }
+                check(sidebar.visual(start:start,location:CGPoint(x:side+24,y:start.y),reduceMotion:false)==nil,
+                      "Leaving the sidebar cancels a drag")
+            }
+            let gap = CGPoint(x:side/2,y:side+track.gap/2)
+            check(sidebar.visual(start:gap,location:gap,reduceMotion:false)==nil,"Clicking blank space must not switch pages")
+        }
         let g=BuddyNavigationMotion.Geometry(width:400,count:4)
         near(g.itemWidth,94,"Four equal items with six-point inset and four-point gaps")
         near(g.center(0),53,"First item center")

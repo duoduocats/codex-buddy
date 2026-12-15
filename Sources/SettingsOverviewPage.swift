@@ -48,12 +48,8 @@ struct SettingsOverviewPage: View {
         }
     }
     private var previewColumn: some View {
-        VStack(spacing:16) {
-            Label(L("模拟数据预览", "Sample data preview"), systemImage:"eye")
-                .font(BuddyLayout.caption).foregroundStyle(BuddyPalette.secondary)
-                .frame(maxWidth:.infinity,alignment:.leading)
-            UsagePreviewCanvas(model:preview.model,updates:preview.updates)
-        }.frame(width:380)
+        UsagePreviewCanvas(model:preview.model,updates:preview.updates)
+            .frame(width:380)
     }
     private var menuControls: some View {
         VStack(alignment:.leading,spacing:16) {
@@ -90,8 +86,8 @@ struct SettingsOverviewPage: View {
                 Text(theme.title).font(.system(size:13,weight:.medium))
                     .foregroundStyle(selected ? BuddyPalette.accent : BuddyPalette.ink)
             }.frame(maxWidth:.infinity).frame(height:110)
-                .background(selected ? BuddyPalette.selection : BuddyPalette.inset,in:shape)
-                .overlay(shape.strokeBorder(selected ? BuddyPalette.accent : BuddyPalette.hairline,lineWidth:selected ? 1.5 : 1))
+                .background(selected ? BuddyPalette.selection : Color.clear,in:shape)
+                .overlay(shape.strokeBorder(selected ? BuddyPalette.accent : BuddyPalette.hairline,lineWidth:1))
                 .overlay(alignment:.topTrailing) {
                     if selected {
                         Image(systemName:"checkmark.circle.fill").font(.system(size:14,weight:.medium))
@@ -169,7 +165,7 @@ struct SettingsOverviewPage: View {
             ShareSettingsHeading(quickCopy:settings.quickUsageShare)
                 .font(.system(size:18,weight:.semibold))
                 .padding(.bottom,4)
-            overviewToggle(L("每周额度", "Weekly limit"),selection:$settings.showWeeklyShareButton)
+            overviewToggle(L("当前额度", "Current quota"),selection:$settings.showWeeklyShareButton)
                 .usagePreviewAnchor(.control(.weeklySharing))
                 .onHover { previewHighlight.setHovered($0 ? .weeklySharing : nil) }
             overviewToggle(DailyUsageChart.title,selection:$settings.showUsageShareButton)

@@ -52,34 +52,19 @@ struct UsagePreviewConnection: Identifiable {
     let end: CGPoint
     let panel: CGRect?
 
-    // Sharing switches sit across the entire preview from their buttons.
-    // Let the line pass behind the contents, showing only the left inset
-    // and the free space next to the button (above the date range for daily).
-    var shareClip: Path? {
-        guard let panel, id == .sharing || id == .weeklySharing else { return nil }
-        let gutter = CGRect(x:start.x-2, y:min(start.y,end.y)-2,
-                            width:panel.minX+12-start.x+2, height:abs(end.y-start.y)+4)
-        let arrival = id == .sharing
-            ? CGRect(x:end.x-10, y:end.y-10, width:12, height:12)
-            : CGRect(x:end.x-42, y:end.y-9, width:44, height:18)
-        return Path { path in
-            path.addRect(gutter)
-            path.addRect(arrival)
-        }
-    }
-
+    // Follow the gutter, then the whitespace next to the section header.
+    // Each join has a horizontal tangent and the final bend points into the button.
     var path: Path {
         Path { path in
             path.move(to:start)
-            if id == .sharing {
-                // Leave the setting horizontally and arrive at the top of
-                // the share button without a corner or a drop across its label.
-                let first = CGPoint(x:start.x+32,y:start.y)
-                let second = CGPoint(x:end.x,y:end.y-max(28,(start.y-end.y)*0.25))
-                path.addCurve(to:end,control1:first,control2:second)
-            } else if id == .weeklySharing, let panel {
-                let turn = (start.x+panel.minX)/2
-                path.addCurve(to:end,control1:CGPoint(x:turn,y:start.y),control2:CGPoint(x:panel.minX+12,y:end.y))
+            if let panel, id == .sharing || id == .weeklySharing {
+                let y = end.y + (id == .sharing ? -7 : 7)
+                let lane = panel.minX - (id == .sharing && start.y > y ? 1 : 16)
+                let entry = CGPoint(x:panel.minX+14,y:y)
+                let turn = CGPoint(x:end.x-18,y:y)
+                path.addCurve(to:entry,control1:CGPoint(x:lane,y:start.y),control2:CGPoint(x:lane,y:y))
+                path.addLine(to:turn)
+                path.addCurve(to:end,control1:CGPoint(x:turn.x+9,y:y),control2:CGPoint(x:end.x,y:y))
             } else {
                 let middle = (start.x + end.x) / 2
                 path.addCurve(to:end,control1:CGPoint(x:middle,y:start.y),control2:CGPoint(x:middle,y:end.y))
@@ -99,8 +84,12 @@ enum UsagePreviewConnections {
             }
             let fromLeft = control.midX < region.midX
             let start = CGPoint(x:fromLeft ? control.maxX : control.minX,y:control.midY)
-            let end = part == .sharing ? CGPoint(x:region.midX,y:region.minY)
-                : CGPoint(x:fromLeft ? region.minX : region.maxX,y:region.midY)
+            let end: CGPoint
+            switch part {
+            case .sharing: end = CGPoint(x:region.midX,y:region.minY)
+            case .weeklySharing: end = CGPoint(x:region.midX,y:region.maxY)
+            default: end = CGPoint(x:fromLeft ? region.minX : region.maxX,y:region.midY)
+            }
             return UsagePreviewConnection(id:part,start:start,end:end,panel:frames[.layout(.panelPreview)])
         }
     }
@@ -120,8 +109,7 @@ struct UsagePreviewLines: View {
         ZStack {
             ForEach(UsagePreviewConnections.resolve(frames)) { link in
                 let color = highlight.part == link.id ? BuddyPalette.accent.opacity(0.86) : BuddyPalette.muted.opacity(0.28)
-                let stroke = link.path.stroke(color,style:StrokeStyle(lineWidth:1,lineCap:.round,lineJoin:.round))
-                if let clip = link.shareClip { stroke.mask(alignment:.topLeading) { clip } } else { stroke }
+                link.path.stroke(color,style:StrokeStyle(lineWidth:1,lineCap:.round,lineJoin:.round))
                 Circle().fill(color).frame(width:4,height:4).position(link.start)
                 Circle().fill(color).frame(width:4,height:4).position(link.end)
             }
@@ -262,9 +250,12 @@ struct UsagePreviewCanvas: View {
                 Image(nsImage:DuoDrawing.image(size:NSSize(width:30,height:24),window:model.window,credits:model.credits,
                     now:model.now,menu:true,dark:scheme == .dark,menuShowsPercentage:model.panelSettings.menuShowsPercentage,menuTheme:model.panelSettings.menuBarTheme))
                     .frame(width:34,height:28)
-                    .background(Color.primary.opacity(0.08),in:Capsule())
                     .usagePreviewAnchor(.target(.menu))
-                Spacer()
+                Text(L("模拟数据预览","Sample data preview"))
+                    .font(.system(size:12,weight:.medium))
+                    .foregroundStyle(BuddyPalette.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength:0)
                 Image(systemName:"wifi").font(.system(size:12))
                 Image(systemName:"battery.100").font(.system(size:17))
                 Text(clock).font(.system(size:12,weight:.medium)).monospacedDigit()

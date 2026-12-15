@@ -123,7 +123,11 @@ extension Notification.Name {
     }
     var entries: [(String, LimitWindow)] {
         usage?.buckets.flatMap { key, bucket in
-            bucket.windows.map { ((bucket.limitName ?? key) == "codex" ? $0.label : "\(bucket.limitName ?? key) · \($0.label)", $0) }
+            // Keep the API's primary/secondary identities intact for forecasting.
+            // Only the menu defaults to the weekly period, regardless of wire order.
+            bucket.windows.sorted { $0.isWeekly && !$1.isWeekly }.map {
+                ((bucket.limitName ?? key) == "codex" ? $0.label : "\(bucket.limitName ?? key) · \($0.label)", $0)
+            }
         } ?? []
     }
     var window: LimitWindow? { entries.indices.contains(selection) ? entries[selection].1 : entries.first?.1 }

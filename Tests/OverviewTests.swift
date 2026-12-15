@@ -224,34 +224,30 @@ private final class OverviewLayoutTestWindow: NSWindow {
                     let control = frames[.control(link.id)]!
                     check(link.start == CGPoint(x:control.maxX,y:control.midY),
                           "Sharing must originate beside the switch")
-                    let expectedEnd = link.id == .sharing
-                        ? CGPoint(x:button.midX,y:button.minY) : CGPoint(x:button.minX,y:button.midY)
+                    let expectedEnd = CGPoint(x:button.midX,y:link.id == .sharing ? button.minY : button.maxY)
                     check(link.end == expectedEnd,"Sharing must end on the rendered button")
-                    guard let clip = link.shareClip else { preconditionFailure("Missing sharing content mask") }
-                    check(clip.contains(link.start) && clip.contains(link.end),
-                          "Both ends of the sharing curve must remain visible")
-                    // The button approach is the only opening past the panel gutter.
-                    let body = panel.insetBy(dx:16,dy:0)
-                    let free = link.id == .sharing
-                        ? CGRect(x:button.minX,y:button.minY-12,width:button.width+2,height:14)
-                        : CGRect(x:button.minX-44,y:button.minY,width:46,height:button.height)
-                    clip.forEach { element in
-                        if case let .line(to:point) = element {
-                            check(!body.contains(point) || free.insetBy(dx:-1,dy:-1).contains(point),
-                                  "Sharing must not cross quota, reset or chart contents")
-                        }
-                    }
-                    var segments = 0
+                    var moves = 0, curves = 0
+                    let lane = expectedEnd.y + (link.id == .sharing ? -7 : 7)
                     link.path.forEach { element in
                         switch element {
-                        case .move: break
-                        case .curve: segments += 1
-                        default: check(false,"The share connector must have no straight segments or corners")
+                        case .move(let start):
+                            moves += 1
+                            check(start == link.start,"The stroke must begin at the switch")
+                        case .curve(to:let end,control1:let a,control2:let b):
+                            curves += 1
+                            if curves == 1 {
+                                check(max(a.x,b.x,end.x) < panel.minX+16 && end.y == lane,
+                                      "Keep the first curve in the blank gutter")
+                            } else {
+                                check(a.y == lane && b.y == lane && b.x == link.end.x && end == link.end,
+                                      "Bend into the button without crossing text")
+                            }
+                        case .line(let point):
+                            check(point.y == lane && point.x < expectedEnd.x,"Cross only the empty header gap")
+                        default: check(false,"Unexpected segment in share route")
                         }
                     }
-                    check(segments == 1,"The share connector must be one continuous curve")
-                } else {
-                    check(link.shareClip == nil,"Nearby controls need uninterrupted connectors")
+                    check(moves == 1 && curves == 2,"Use one uninterrupted stroke with two rounded bends")
                 }
             }
             let menuLinks = links.filter {$0.id == .theme || $0.id == .display}

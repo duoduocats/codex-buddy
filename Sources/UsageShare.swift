@@ -38,9 +38,11 @@ struct UsageShareImage {
         return render(view,dark:dark)
     }
 
-    static func renderWeekly(_ summary:UsageQuotaSummary,dark:Bool) -> UsageShareImage? {
+    static func renderQuota(_ summary:UsageQuotaSummary,title:String,dark:Bool) -> UsageShareImage? {
+        guard summary.window != nil else { return nil }
         let view = VStack(spacing:14) {
-            Text(L("每周额度", "Weekly limit")).font(.system(size:16,weight:.semibold))
+            Text(title).font(.system(size:16,weight:.semibold))
+                .lineLimit(2).truncationMode(.middle)
                 .frame(maxWidth:.infinity,minHeight:UsageShareButton.side,alignment:.leading)
             summary
         }.font(.system(size:13))
@@ -80,8 +82,8 @@ struct UsageShareImage {
     static func filename(now:Date,days:Int) -> String {
         "Codex-Buddy-usage-\(fileDate(now))-\(days)d.png"
     }
-    static func weeklyFilename(now:Date) -> String {
-        "Codex-Buddy-weekly-limit-\(fileDate(now)).png"
+    static func quotaFilename(now:Date,weekly:Bool) -> String {
+        "Codex-Buddy-\(weekly ? "weekly-limit" : "quota")-\(fileDate(now)).png"
     }
     private static func fileDate(_ now:Date) -> String {
         let formatter = DateFormatter();formatter.locale = Locale(identifier:"en_US_POSIX")
@@ -104,6 +106,9 @@ struct UsageShareImage {
     private var feedbackTask: Task<Void,Never>?
     private var displayedSymbol: String?
 
+    // Keep the AppKit tracking area inside the same square as the SwiftUI anchor.
+    override var alignmentRectInsets: NSEdgeInsets { .init() }
+
     var symbolName: String {
         guard quickCopy == true && isEnabled else { return "square.and.arrow.up" }
         if feedback == .copied { return "checkmark" }
@@ -117,9 +122,11 @@ struct UsageShareImage {
         self.reduceMotion = reduceMotion
         if reduceMotion { layer?.removeAnimation(forKey:UsageShareMotion.symbolFadeKey) }
         isEnabled = enabled
-        if !tracksHover { hovered = false }
+        if hovered { syncHover() }
         if !quickCopy || !enabled { clearFeedback() }
-        if justEnabled && enabled { showFeedback(.quickCopyEnabled) }
+        if justEnabled && enabled && (!tracksHover || window?.isVisible == true) {
+            showFeedback(.quickCopyEnabled)
+        }
         // The share picker presents on mouseDown. Copy waits for a complete click.
         sendAction(on:quickCopy ? .leftMouseUp : .leftMouseDown)
         updateImage()
@@ -127,31 +134,55 @@ struct UsageShareImage {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let next = NSTrackingArea(rect:.zero,options:[.activeAlways,.inVisibleRect,.mouseEnteredAndExited,.enabledDuringMouseDrag],
-            owner:self,userInfo:nil)
-        addTrackingArea(next)
-        tracking = next
-        // The menu-bar popover can show without taking the key window.
-        if tracksHover, let window {
-            let pointerIsInside = visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream,from:nil))
-            if pointerIsInside != hovered { setHovered(pointerIsInside) }
+        if tracking == nil {
+            let area = NSTrackingArea(rect:.zero,options:[.activeAlways,.inVisibleRect,.mouseEnteredAndExited,.enabledDuringMouseDrag],
+                owner:self,userInfo:nil)
+            addTrackingArea(area)
+            tracking = area
         }
+        syncHover()
     }
 
-    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with:event);setHovered(true) }
+    private func syncHover() {
+        guard tracksHover, quickCopy == true, isEnabled, let window, window.isVisible,
+              !isHiddenOrHasHiddenAncestor, !visibleRect.isEmpty else {
+            if hovered { setHovered(false) }
+            return
+        }
+        let inside = visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream,from:nil))
+        if hovered != inside { setHovered(inside) }
+    }
+
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with:event);syncHover() }
     override func mouseExited(with event: NSEvent) { super.mouseExited(with:event);setHovered(false) }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let window {
+            NotificationCenter.default.removeObserver(self,name:QuotaPanel.didDismiss,object:window)
+        }
+        super.viewWillMove(toWindow:newWindow)
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil {
-            layer?.removeAnimation(forKey:UsageShareMotion.symbolFadeKey)
-            clearFeedback()
-            setHovered(false)
+        if let window {
+            NotificationCenter.default.addObserver(self,selector:#selector(panelDidDismiss(_:)),
+                name:QuotaPanel.didDismiss,object:window)
         }
+        resetInteraction()
+    }
+
+    // QuotaPanel uses orderOut and reuses its document view. A close does
+    // not necessarily detach this button or deliver a mouseExited event.
+    @objc private func panelDidDismiss(_ notification: Notification) { resetInteraction() }
+
+    private func resetInteraction() {
+        hovered = false
+        clearFeedback()
+        updateImage()
+        layer?.removeAnimation(forKey:UsageShareMotion.symbolFadeKey)
     }
 
     func setHovered(_ hovered: Bool) {
-        self.hovered = tracksHover && hovered
+        self.hovered = tracksHover && quickCopy == true && isEnabled && hovered
         if !self.hovered && feedback == .copied { clearFeedback() }
         updateImage()
     }
@@ -187,7 +218,7 @@ struct UsageShareImage {
     private func updateImage() {
         let tint: NSColor? = feedback == .quickCopyEnabled ? .controlAccentColor : nil
         let symbol = symbolName
-        let imageChanged = symbol != displayedSymbol
+        let imageChanged = symbol != displayedSymbol || image == nil
         guard imageChanged || contentTintColor != tint else { return }
         if displayedSymbol != nil, window != nil, !reduceMotion {
             let fade = CATransition()
@@ -198,8 +229,9 @@ struct UsageShareImage {
         }
         contentTintColor = tint
         if imageChanged {
-            displayedSymbol = symbol
-            image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
+            let icon = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)
+            image = icon ?? NSImage(named:NSImage.shareTemplateName)
+            displayedSymbol = icon == nil ? nil : symbol
         }
     }
 }
@@ -209,30 +241,32 @@ struct UsageShareButton: NSViewRepresentable {
 
     enum Content {
         case daily(statistics: UsageStatistics?, days: Int)
-        case weekly(UsageQuotaSummary)
+        case quota(UsageQuotaSummary,title:String)
 
         var available: Bool {
-            if case let .daily(statistics, _) = self { return statistics != nil }
-            return true
+            switch self {
+            case let .daily(statistics,_): return statistics != nil
+            case let .quota(summary,_): return summary.window != nil
+            }
         }
         var title: String {
             switch self {
             case .daily: return DailyUsageChart.title
-            case .weekly: return L("每周额度", "Weekly limit")
+            case let .quota(_,title): return title
             }
         }
         @MainActor func render(now: Date, dark: Bool) -> UsageShareImage? {
             switch self {
             case let .daily(statistics, days):
                 return statistics.flatMap { UsageImageExporter.render(statistics:$0,days:days,now:now,dark:dark) }
-            case let .weekly(summary):
-                return UsageImageExporter.renderWeekly(summary,dark:dark)
+            case let .quota(summary,title):
+                return UsageImageExporter.renderQuota(summary,title:title,dark:dark)
             }
         }
         @MainActor func filename(now: Date) -> String {
             switch self {
             case let .daily(_, days): return UsageImageExporter.filename(now:now,days:days)
-            case .weekly: return UsageImageExporter.weeklyFilename(now:now)
+            case let .quota(summary,_): return UsageImageExporter.quotaFilename(now:now,weekly:summary.window?.isWeekly == true)
             }
         }
     }
@@ -246,10 +280,16 @@ struct UsageShareButton: NSViewRepresentable {
     @Environment(\.usagePreviewEnabled) private var isPreview
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func sizeThatFits(_ proposal:ProposedViewSize,nsView:UsageShareControl,context:Context) -> CGSize? {
+        CGSize(width:Self.side,height:Self.side)
+    }
     func makeNSView(context:Context) -> UsageShareControl {
         let button = UsageShareControl(frame:.zero)
         button.target = context.coordinator;button.action = #selector(Coordinator.share(_:))
+        button.title = ""
         button.isBordered = false;button.imagePosition = .imageOnly
+        button.imageScaling = .scaleProportionallyDown
+        button.bezelStyle = .regularSquare
         button.wantsLayer = true
         context.coordinator.button = button
         return button
@@ -259,8 +299,14 @@ struct UsageShareButton: NSViewRepresentable {
         button.configure(quickCopy:quickCopy,enabled:content.available,tracksHover:!isPreview,reduceMotion:reduceMotion)
         let title = content.title
         let label = quickCopy ? L("复制\(title)图片", "Copy \(title) image") : L("分享\(title)图片", "Share \(title) image")
-        button.toolTip = label
-        button.setAccessibilityLabel(label)
+        let hint: String
+        if case .quota = content, !content.available {
+            hint = L("暂无额度数据", "Quota unavailable")
+        } else {
+            hint = label
+        }
+        button.toolTip = hint
+        button.setAccessibilityLabel(hint)
     }
     @MainActor final class Coordinator: NSObject, @preconcurrency NSSharingServicePickerDelegate, NSSharingServiceDelegate {
         var parent: UsageShareButton

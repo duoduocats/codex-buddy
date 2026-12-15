@@ -51,7 +51,7 @@ struct SettingsView: View {
         HStack(spacing:0) {
             sidebar
             Rectangle().fill(BuddyPalette.hairline).frame(width:1).accessibilityHidden(true)
-            SettingsPagesHost(page:page) { item in
+            SettingsPagesHost(page:page,transitionOrder:BuddyPage.allCases) { item in
                 switch item {
                 case .menuBar:
                     return AnyView(SettingsOverviewPage(settings:model.panelSettings,reminders:model.reminders,
@@ -82,52 +82,111 @@ struct SettingsView: View {
     }
     private func syncUsageVisibility() { model.setUsageTrendsVisible(page == .overview && usageNavigation.page == .trends) }
     private var sidebar: some View {
-        VStack(spacing: 0) {
-            SidebarBrand().padding(.top, 30).padding(.bottom, 28)
-            VStack(spacing: 6) {
-                ForEach(BuddyPage.allCases) { item in
-                    BuddySidebarButton(page: item, selected: page == item) {
-                        if page != item { selection = item }
-                    }
-                }
-            }.padding(.horizontal, 12)
-            Spacer(minLength: 14)
+        VStack(spacing:0) {
+            SidebarBrand().padding(.top,30).padding(.bottom,28)
+            SidebarNavigation(selection:Binding(get:{page}, set:{selection=$0}))
+                .padding(.bottom,14)
         }
-        .frame(width: 164).frame(maxHeight: .infinity)
+        .frame(width:164)
         .background(BuddyPalette.navigation)
     }
 }
 
-private struct BuddySidebarButton: View {
-    let page: BuddyPage
-    let selected: Bool
-    let select: () -> Void
-    @State private var hovered = false
+private struct SidebarNavigation: View {
+    @Binding var selection: BuddyPage
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var focus: BuddyPage?
+    @State private var hovered: BuddyPage?
+    @GestureState private var drag: BuddyNavigationMotion.VisualState?
+    private let pages = BuddyPage.allCases
+    private var settling: Animation? {
+        reduceMotion ? nil : .spring(response:0.32,dampingFraction:0.78)
+    }
 
     var body: some View {
-        Button(action: select) {
-            HStack(spacing: 12) {
-                Image(systemName: page.symbol)
-                    .font(.system(size: 16, weight: .medium)).frame(width: 21)
+        GeometryReader { proxy in
+            let rail = BuddyNavigationMotion.Sidebar(height:proxy.size.height,count:pages.count)
+            let side = rail.geometry.itemWidth
+            let active = drag?.previewIndex ?? pages.firstIndex(of:selection) ?? 0
+            let shape = RoundedRectangle(cornerRadius:side * 0.23,style:.continuous)
+            ZStack(alignment:.top) {
+                let diameter = drag?.width ?? side
+                let center = drag?.center ?? rail.geometry.center(active)
+                lens(shape)
+                    .frame(width:diameter,height:diameter)
+                    .offset(y:center - diameter / 2)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                Text(page.title).font(.system(size: 15, weight: selected ? .semibold : .medium))
-                    .lineLimit(1).minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
+                    .animation(settling,value:drag != nil)
+                    .animation(settling,value:selection)
+                VStack(spacing:rail.geometry.gap) {
+                    ForEach(pages) { page in
+                        button(page,side:side,highlighted:page == pages[active])
+                    }
+                }
             }
-            .padding(.horizontal, 14).frame(height: 46)
-            .foregroundStyle(selected ? BuddyPalette.accent : BuddyPalette.ink)
-            .background(selected ? BuddyPalette.selection : hovered ? BuddyPalette.hover : .clear,
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(alignment: .leading) {
-                if selected { Capsule().fill(BuddyPalette.accent).frame(width: 3, height: 19) }
-            }
+            .frame(width:side,height:rail.geometry.width,alignment:.top)
             .contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance:0)
+                .updating($drag) { value,state,transaction in
+                    guard isEnabled else { return }
+                    transaction.animation=nil
+                    state = rail.visual(start:value.startLocation,location:value.location,reduceMotion:reduceMotion)
+                }
+                .onEnded { value in
+                    guard isEnabled, let index = rail.visual(start:value.startLocation,location:value.location,
+                                                             reduceMotion:reduceMotion)?.previewIndex else { return }
+                    choose(pages[index])
+                })
+            .frame(maxWidth:.infinity,alignment:.top)
+        }
+    }
+
+    @ViewBuilder private func lens(_ shape: RoundedRectangle) -> some View {
+        let showGlass = drag != nil && !reduceTransparency && contrast != .increased
+        if #available(macOS 26.0,*), showGlass {
+            Color.clear.glassEffect(.regular.tint(BuddyPalette.accent.opacity(0.18)).interactive(!reduceMotion),in:shape)
+                .transition(.opacity)
+        } else {
+            shape.fill(BuddyPalette.selection)
+                .overlay(shape.strokeBorder(contrast == .increased ? BuddyPalette.accent : .clear))
+        }
+    }
+
+    private func choose(_ page: BuddyPage) {
+        if selection != page { selection=page }
+        focus=page
+    }
+
+    private func button(_ page:BuddyPage,side:CGFloat,highlighted:Bool) -> some View {
+        let hovering = page == hovered && drag == nil
+        return Button { choose(page) } label: {
+            VStack(spacing:side < 84 ? 6 : 8) {
+                Image(systemName:page.symbol)
+                    .font(.system(size:side < 84 ? 21 : 24,weight:.medium))
+                    .frame(height:26).accessibilityHidden(true)
+                Text(page.title).font(.system(size:14,weight:highlighted ? .semibold : .medium))
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(highlighted || hovering ? BuddyPalette.accent : BuddyPalette.ink)
+            .scaleEffect(hovering && !highlighted && !reduceMotion ? 1.045 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration:0.12),value:hovering)
+            .padding(.horizontal,5).frame(width:side,height:side).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovered)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .focused($focus,equals:page)
+        .onMoveCommand { direction in
+            guard let index=pages.firstIndex(of:page) else { return }
+            if direction == .up && index > 0 { choose(pages[index-1]) }
+            if direction == .down && index+1 < pages.count { choose(pages[index+1]) }
+        }
+        .onHover { inside in
+            if inside { hovered=page } else if hovered == page { hovered=nil }
+        }
+        .accessibilityAddTraits(selection == page ? .isSelected : [])
         .accessibilityIdentifier("buddy-page-" + page.rawValue)
     }
 }

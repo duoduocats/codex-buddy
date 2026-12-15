@@ -26,9 +26,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.6.0-beta.1</string>
+	<string>2.6.0-beta.2</string>
 	<key>CFBundleVersion</key>
-	<string>136</string>
+	<string>142</string>
 	<key>GitHubRepository</key>
 	<string>duoduocats/codex-buddy</string>
 	<key>LSMinimumSystemVersion</key>

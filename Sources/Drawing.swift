@@ -74,7 +74,12 @@ enum DuoDrawing {
             let text = label(title, ink:ink, menu:menu)
             let textSize = text.size()
             if menu && showsLabel {
+                // Leave roughly 2 pt inside the 21 pt menu glyph. Fit wide
+                // labels horizontally so their cap height stays readable.
+                ctx.saveGState()
+                ctx.scaleBy(x:min(1,128 / textSize.width),y:1)
                 text.draw(at:.init(x:-textSize.width/2,y:-textSize.height/2+(cat ? -7 : 2)))
+                ctx.restoreGState()
             }
             if !menu {
                 // Rasterize the entire dial together so the share renderer gets
