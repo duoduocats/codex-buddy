@@ -18,7 +18,6 @@ import Combine
     var body: some View {
         GeometryReader { proxy in
             let layout = ForecastLayout(size:proxy.size)
-            let trailing = page == .forecast ? layout.inspectorWidth : 0
             VStack(spacing:0) {
                 HStack(spacing:12) {
                     Spacer(minLength:0)
@@ -35,21 +34,21 @@ import Combine
                     case .forecast: return AnyView(UsageForecastPage(state:UsageForecastPresentation(model:model)))
                     }
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                .overlay(alignment:.trailing) {
+                    if page == .forecast {
+                        Rectangle().fill(BuddyPalette.hairline).frame(width:1)
+                            .padding(.top,layout.compact ? 8 : 34)
+                            .padding(.trailing,layout.inspectorWidth-1)
+                            .allowsHitTesting(false)
+                    }
+                }
+                // Both tabs share the whole content width, independent of the forecast inspector.
                 BuddyPageRail(items:UsageSubpage.allCases.map {
                     BuddyNavigationItem(id:$0.rawValue,title:$0.title,symbol:$0.symbol)
                 },selection:Binding(get:{page.rawValue},set:{if let next=UsageSubpage(rawValue:$0) {navigation.page=next}}),
                     prefix:"usage-tab-",title:L("用量页面", "Usage pages"))
-                    .padding(.trailing,trailing)
             }
             .background(page == .forecast ? BuddyPalette.surface : BuddyPalette.canvas)
-            .overlay(alignment:.trailing) {
-                if page == .forecast {
-                    Rectangle().fill(BuddyPalette.hairline).frame(width:1)
-                        .padding(.top,layout.compact ? 48 : 78).padding(.bottom,34)
-                        .padding(.trailing,trailing-1)
-                        .allowsHitTesting(false)
-                }
-            }
         }
     }
 }

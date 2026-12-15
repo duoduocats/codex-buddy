@@ -39,8 +39,8 @@ struct UsageView: View {
                         .font(.system(size:16,weight:.semibold))
                 }
                 Spacer(minLength:8)
-                if model.panelSettings.showWeeklyShareButton, model.window?.isWeekly == true {
-                    UsageShareButton(content:.weekly(quota),now:model.now,dark:scheme == .dark,
+                if model.panelSettings.showWeeklyShareButton {
+                    UsageShareButton(content:.quota(quota,title:title),now:model.now,dark:scheme == .dark,
                         quickCopy:model.panelSettings.quickUsageShare,presentationChanged:sharePresentationChanged)
                         .frame(width:UsageShareButton.side,height:UsageShareButton.side)
                         .usagePreviewAnchor(.target(.weeklySharing))
@@ -110,7 +110,7 @@ struct UsageView: View {
     }
 }
 
-// This same quota summary renders in the panel and in shared weekly images.
+// This same quota summary renders in the panel and in shared quota images.
 struct UsageQuotaSummary: View {
     let window: LimitWindow?
     let credits: Int?

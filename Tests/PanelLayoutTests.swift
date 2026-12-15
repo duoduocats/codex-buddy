@@ -74,6 +74,45 @@ private final class PanelPreferences: UserDefaults {
         try await verify("messages expired")
         model.refreshing = true
         try await verify("quota refresh without layout change")
+        func shareButtons(_ view:NSView) -> [UsageShareControl] {
+            if let button = view as? UsageShareControl { return [button] }
+            return view.subviews.flatMap { shareButtons($0) }
+        }
+        model.panelSettings.quickUsageShare = true
+        let weekly = model.window!
+        let short = LimitWindow(usedPercent:12,windowDurationMins:300,resetsAt:model.now.addingTimeInterval(7200).timeIntervalSince1970)
+        func limits(_ primary:LimitWindow, _ secondary:LimitWindow?) -> UsageResponse {
+            UsageResponse(rateLimits:LimitBucket(limitId:"codex",limitName:nil,primary:primary,secondary:secondary,planType:"demo"),
+                          rateLimitsByLimitId:nil,rateLimitResetCredits:nil)
+        }
+        model.usage=limits(short,weekly)
+        try await verify("dual quota")
+        precondition(model.window == weekly && model.entries.count == 2,"Prefer the weekly window on first load")
+        model.selection=1
+        try await verify("selected 5h")
+        precondition(model.window == short)
+        let buttons = shareButtons(hosting.view)
+        precondition(buttons.count == 2 && buttons.allSatisfy { $0.image != nil && $0.isEnabled },
+                     "Both buttons stay visible on the five-hour window")
+        precondition(buttons.contains { $0.toolTip?.contains(short.label) == true })
+        model.usage=limits(weekly,short)
+        try await verify("reordered response")
+        precondition(model.window == short,"A refresh must keep the selected period")
+        buttons[0].setHovered(true)
+        buttons[1].showCopied()
+        panel.close()
+        precondition(buttons.allSatisfy { $0.symbolName == "square.and.arrow.up" && $0.image != nil },
+                     "Closing a retained panel must discard all hover and success feedback")
+        panel.show(relativeTo:button.bounds,of:button,preferredEdge:.minY)
+        model.selection=0
+        model.usage=limits(weekly,nil)
+        try await verify("weekly only")
+        precondition(shareButtons(hosting.view).count == 2 && model.window == weekly)
+        model.usage=nil
+        try await verify("loading")
+        let loading = shareButtons(hosting.view)
+        precondition(loading.count == 2 && loading.contains { !$0.isEnabled && $0.image != nil },
+                     "Loading must leave a visible but disabled quota icon")
         print("Native panel layout checks passed: initial size, scroll recovery, messages off/on, chart off/on, expiry and refresh")
     }
 }

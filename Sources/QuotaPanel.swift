@@ -23,6 +23,7 @@ private final class MenuPanel: NSPanel {
 
 // Arrowless status panel. The system owns its material and order-in/out animation.
 @MainActor final class QuotaPanel {
+    static let didDismiss = Notification.Name("com.duoduocat.codexbuddy.panelDidDismiss")
     private let panel = MenuPanel(contentRect:NSRect(x:0,y:0,width:340,height:500),
         styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     private weak var anchor: NSView?
@@ -221,6 +222,7 @@ private final class MenuPanel: NSPanel {
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor);self.globalMonitor=nil }
         if let localMonitor { NSEvent.removeMonitor(localMonitor);self.localMonitor=nil }
         panel.orderOut(nil)
+        NotificationCenter.default.post(name:Self.didDismiss,object:panel)
         stopResizeAnimation()
     }
 }

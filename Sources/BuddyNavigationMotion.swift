@@ -117,3 +117,30 @@ struct BuddyNavigationMotion: Equatable {
         Geometry(width:width,count:count,padding:padding,gap:gap).index(at:locationX)
     }
 }
+
+extension BuddyNavigationMotion {
+    /// Use the bottom rail's one-dimensional tracking along the sidebar's Y axis.
+    /// The enlarged square is visual only and never changes the button spacing.
+    struct Sidebar {
+        let geometry: Geometry
+
+        init(height: Double, count: Int) {
+            let gap = 10.0
+            let n = Double(max(1,count))
+            let side = min(88, max(0, floor((height - gap * (n-1)) / (2*n)) * 2))
+            geometry = Geometry(width:side*n + gap*(n-1),count:count,padding:0,gap:gap)
+        }
+
+        func visual(start:CGPoint,location:CGPoint,reduceMotion:Bool) -> VisualState? {
+            guard let index = geometry.index(at:start.y),
+                  abs(start.y - geometry.center(index)) <= geometry.itemWidth/2,
+                  location.x >= -12, location.x <= geometry.itemWidth + 12,
+                  location.y >= -12, location.y <= geometry.width + 12 else { return nil }
+            let movement = BuddyNavigationMotion(originalIndex:index,startLocationX:start.y,
+                width:geometry.width,count:geometry.count,reduceMotion:reduceMotion,padding:0,gap:geometry.gap)
+            let value = movement.visual(translationX:location.y - start.y)
+            return VisualState(center:value.center,width:value.width,height:value.width,
+                               stretch:value.stretch,previewIndex:value.previewIndex)
+        }
+    }
+}

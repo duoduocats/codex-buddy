@@ -9,6 +9,16 @@ import QuartzCore
     static func check(_ condition:Bool,_ message:String) {
         guard condition else { fputs(message+"\n",stderr);exit(1) }
     }
+    // Feedback tasks start on the next main actor turn. Allow for scheduling
+    // delays on busy runners while checking the actual end state.
+    @MainActor static func waitForFeedback(_ message:String, until restored:() -> Bool) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by:.seconds(4))
+        while !restored() && clock.now < deadline {
+            try await Task.sleep(for:.milliseconds(20))
+        }
+        check(restored(),message)
+    }
     static func checkTooltipPlacement() {
         let chart = CGRect(x:0,y:0,width:340,height:112)
         let narrowPlot = CGRect(x:0,y:0,width:118,height:112)
@@ -115,7 +125,27 @@ import QuartzCore
         }
         let weekly = LimitWindow(usedPercent:41,windowDurationMins:10_080,resetsAt:now.addingTimeInterval(86_400).timeIntervalSince1970)
         let summary = UsageQuotaSummary(window:weekly,credits:3,now:now)
-        let contents: [UsageShareButton.Content] = [.daily(statistics:statistics,days:14),.weekly(summary)]
+        let short = LimitWindow(usedPercent:22,windowDurationMins:300,resetsAt:now.addingTimeInterval(3600).timeIntervalSince1970)
+        let shortSummary = UsageQuotaSummary(window:short,credits:3,now:now)
+        let missing = UsageShareButton.Content.quota(.init(window:nil,credits:nil,now:now),title:"Loading")
+        check(!missing.available && missing.render(now:now,dark:false) == nil,"Do not share a missing quota")
+        let contents: [UsageShareButton.Content] = [
+            .daily(statistics:statistics,days:14),
+            .quota(summary,title:weekly.label), .quota(shortSummary,title:short.label)
+        ]
+        check(contents[1].title == weekly.label && contents[2].title == short.label,"Use the selected quota label")
+        check(contents[2].filename(now:now) == "Codex-Buddy-quota-2026-09-30.png",
+              "A five-hour quota must never be saved as a weekly limit")
+        let recovered = UsageShareControl(frame:.zero)
+        recovered.configure(quickCopy:true,enabled:true)
+        recovered.image = nil
+        recovered.configure(quickCopy:true,enabled:true)
+        check(recovered.image != nil,"Reinstall a missing button image even if the symbol name is unchanged")
+        recovered.setHovered(true)
+        recovered.configure(quickCopy:true,enabled:false)
+        check(recovered.image != nil && recovered.symbolName == "square.and.arrow.up","Disabled sharing keeps its rest icon")
+        recovered.configure(quickCopy:true,enabled:true)
+        check(recovered.symbolName == "square.and.arrow.up","Enabling data must not restore old hover state")
         for content in contents {
             let board = NSPasteboard.withUniqueName()
             defer { board.releaseGlobally() }
@@ -137,8 +167,9 @@ import QuartzCore
             check(copies == 1 && !openedPanel && board.data(forType:.png).flatMap(NSBitmapImageRep.init(data:))?.pixelsWide == 760,
                   "Quick sharing must copy exactly one rendered image without opening a share menu")
             check(button.symbolName == "checkmark","The checkmark requires a successful copy")
-            try await Task.sleep(nanoseconds:1_550_000_000)
-            check(button.symbolName == "doc.on.doc","After the checkmark, a hovered button still shows copy")
+            try await waitForFeedback("After the checkmark, a hovered button still shows copy") {
+                button.symbolName == "doc.on.doc"
+            }
             button.showCopied()
             button.setHovered(false)
             check(button.symbolName == "square.and.arrow.up","Leaving during copy feedback immediately restores the share icon")
@@ -148,10 +179,10 @@ import QuartzCore
             button.setHovered(true)
             check(button.symbolName == "square.and.arrow.up","Normal sharing keeps its icon on hover")
         }
-        check(UsageImageExporter.weeklyFilename(now:now) == "Codex-Buddy-weekly-limit-2026-09-30.png",
+        check(UsageImageExporter.quotaFilename(now:now,weekly:true) == "Codex-Buddy-weekly-limit-2026-09-30.png",
               "Weekly exports must use a distinct filename")
         for dark in [false,true] {
-            guard let image = UsageImageExporter.renderWeekly(summary,dark:dark),
+            guard let image = UsageImageExporter.renderQuota(summary,title:weekly.label,dark:dark),
                   let bitmap = NSBitmapImageRep(data:image.png) else { fatalError("Weekly summary must render in both appearances") }
             check(bitmap.pixelsWide == 760 && bitmap.pixelsHigh >= 440,
                   "Weekly images must include the same 160-point quota dial and summary as the panel")
@@ -177,9 +208,9 @@ import QuartzCore
                   "Enabling quick sharing must briefly highlight each preview button")
             button.setHovered(true)
         }
-        try await Task.sleep(nanoseconds:950_000_000)
-        check(previewButtons.allSatisfy { $0.symbolName == "square.and.arrow.up" && $0.contentTintColor == nil },
-              "Both icons return to share even if the pointer is over the read-only preview")
+        try await waitForFeedback("Both icons return to share even if the pointer is over the read-only preview") {
+            previewButtons.allSatisfy { $0.symbolName == "square.and.arrow.up" && $0.contentTintColor == nil }
+        }
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:80,height:60),styleMask:.borderless,backing:.buffered,defer:false)
         let animatedButton = UsageShareControl(frame:NSRect(x:16,y:16,width:20,height:20))
         animatedButton.wantsLayer = true
