@@ -125,6 +125,13 @@ extension BuddyNavigationMotion {
     struct Sidebar {
         let geometry: Geometry
 
+        // Limit peak speed on long jumps without slowing adjacent clicks.
+        // A reversal uses only the distance left from the displayed position.
+        static func travelDuration(distance: CGFloat, stride: CGFloat) -> TimeInterval {
+            let rows = min(4, abs(distance) / max(1, stride))
+            return 0.084 + 0.04 * rows
+        }
+
         // A click only moves the selection. Hold or drag to pick it up.
         // Once picked up, reversing through the start point must not drop it.
         struct Press {

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import QuartzCore
 
 enum BuddyPage: String, CaseIterable, Identifiable {
     case menuBar, overview, messages, pets, general
@@ -163,12 +164,11 @@ private struct SidebarNavigation: View {
             rail.pull(start:$0.start,location:$0.location,reduceMotion:reduceMotion)
         } ?? .zero
         let animate = !reduceMotion && NSApp.currentEvent?.type != .keyDown
-        let travel = Animation.spring(response:pointer?.moved == true ? 0.078 : 0.145,dampingFraction:0.94)
         let lift = Animation.spring(response:held ? 0.2 : 0.26,dampingFraction:0.87)
 
         // Keep a single surface alive from rest through press and release.
         // A fixed layout frame lets position and lift settle independently.
-        return shape.fill(BuddyPalette.selection)
+        let surface = shape.fill(BuddyPalette.selection)
             .overlay {
                 if #available(macOS 26.0,*), held && !reduceTransparency && contrast != .increased {
                     Color.clear.glassEffect(.regular.tint(BuddyPalette.accent.opacity(0.12)),in:shape)
@@ -180,8 +180,11 @@ private struct SidebarNavigation: View {
             .scaleEffect(lifted?.stretch ?? 1)
             .offset(pull)
             .animation(animate ? lift : nil,value:held)
-            .offset(y:center - side/2)
-            .animation(animate ? travel : nil,value:center)
+            .padding(SidebarTrack.margin)
+        return SidebarTrack(surface:AnyView(surface),rail:rail,center:center,
+                            tracking:pointer?.moved == true,animate:animate)
+            .frame(width:side + 2 * SidebarTrack.margin,height:rail.geometry.width + 2 * SidebarTrack.margin)
+            .frame(width:side,height:rail.geometry.width)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
@@ -218,6 +221,61 @@ private struct SidebarNavigation: View {
         }
         .accessibilityAddTraits(selection == page ? .isSelected : [])
         .accessibilityIdentifier("buddy-page-" + page.rawValue)
+    }
+}
+
+/// Only the lens moves. Its layer can keep travelling while AppKit lays out
+/// the destination page. The button frames and gesture coordinates stay fixed.
+private struct SidebarTrack:NSViewRepresentable {
+    static let margin:CGFloat = 16
+    let surface:AnyView
+    let rail:BuddyNavigationMotion.Sidebar
+    let center:CGFloat
+    let tracking:Bool
+    let animate:Bool
+
+    func makeCoordinator() -> NSHostingView<AnyView> { NSHostingView(rootView:surface) }
+
+    func makeNSView(context:Context) -> NSView {
+        let track=NSView()
+        track.wantsLayer=true
+        context.coordinator.sizingOptions=[]
+        track.addSubview(context.coordinator)
+        return track
+    }
+
+    func updateNSView(_ track:NSView,context:Context) {
+        let lens=context.coordinator
+        lens.rootView=surface
+        let side=rail.geometry.itemWidth
+        let size=side + 2 * Self.margin
+        // AppKit measures from the bottom of the rail, SwiftUI from the top.
+        let target=CGRect(x:0,y:rail.geometry.width-center-side/2,width:size,height:size)
+        let previous=lens.frame
+        let layer=lens.layer
+        let key="sidebarTravel"
+        if !animate { layer?.removeAnimation(forKey:key) }
+        guard previous != target else { return }
+        // The model frame is already at the last destination. On a second
+        // click continue from the on-screen position, even during a reversal.
+        var delta = previous.minY - target.minY
+        if let layer, layer.animation(forKey:key) != nil, let live=layer.presentation() {
+            delta += live.position.y - layer.position.y
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        lens.frame=target
+        layer?.removeAnimation(forKey:key)
+        guard animate, previous.size == target.size, track.window != nil, let layer, abs(delta)>0.5 else { return }
+        let move=CABasicAnimation(keyPath:"position.y")
+        move.isAdditive=true
+        move.fromValue=delta
+        move.toValue=0
+        move.duration=tracking ? 0.05 : BuddyNavigationMotion.Sidebar.travelDuration(distance:delta,stride:rail.geometry.stride)
+        move.timingFunction=tracking ? CAMediaTimingFunction(name:.easeOut) :
+            CAMediaTimingFunction(controlPoints:0.24,0.12,0.32,1)
+        layer.add(move,forKey:key)
     }
 }
 

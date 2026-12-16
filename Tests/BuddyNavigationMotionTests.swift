@@ -29,6 +29,16 @@ import CoreGraphics
         for height in [540.0, 600, 720, 1000] {
             let sidebar = BuddyNavigationMotion.Sidebar(height:height-114,count:5)
             let track = sidebar.geometry
+            var previousDuration:TimeInterval = 0
+            for steps in 1...4 {
+                let distance=track.center(steps)-track.center(0)
+                let duration=BuddyNavigationMotion.Sidebar.travelDuration(distance:distance,stride:track.stride)
+                check(duration > previousDuration && duration <= 0.25,"Longer jumps have more travel time within a quarter second")
+                if steps == 1 {check(duration < 0.14,"Adjacent clicks stay fast")}
+                near(duration,BuddyNavigationMotion.Sidebar.travelDuration(distance:-distance,stride:track.stride),
+                     "Up and down use identical timing")
+                previousDuration=duration
+            }
             let side = track.itemWidth
             check(side >= 76 && side <= 96 && track.width <= height-114,"All five tiles fit below the logo")
             for index in 0..<5 {
