@@ -12,6 +12,18 @@ struct PetTagIndex: Codable { let schemaVersion:Int;let revision:Int;let generat
 struct PetTagEntry: Codable, Equatable { let id:String;let fingerprint:String;let tags:[String] }
 struct PetTagShard: Codable { let schemaVersion:Int;let revision:Int;let sourceID:String;let records:[PetTagEntry] }
 
+// A read-only snapshot shares the dictionary storage with the UI. Search can
+// resolve verified labels off the main actor, and only when a query needs them.
+struct PetTagLookup {
+    var records: [String:PetTagEntry] = [:]
+    var facets: [PetTagFacet] = []
+
+    func tags(for theme:PetTheme) -> [PetTag] {
+        guard !records.isEmpty, let row=records[theme.id], row.fingerprint == theme.tagFingerprint else { return [] }
+        return facets.flatMap(\.tags).filter { row.tags.contains($0.id) }
+    }
+}
+
 // Coverage counts describe the current catalog scope, never all records in a
 // feed. A stale descriptor or unknown source is not a filterable association.
 struct PetTagCoverage: Equatable {
@@ -51,13 +63,13 @@ struct PetTagCoverage: Equatable {
         lastChecked=preferences.object(forKey:"tags.lastChecked") as? Date
         lastSynced=preferences.object(forKey:"tags.lastSynced") as? Date
     }
-    static func hash(_ data:Data)->String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
+    nonisolated static func hash(_ data:Data)->String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
     static func validFile(_ file:PetTagFile)->Bool {
         file.bytes > 0 && file.bytes <= 1_000_000 && (1...1_000_000).contains(file.revision) && file.sha256.count == 64 && file.sha256.allSatisfy { "0123456789abcdef".contains($0) }
             && file.path == (file.path as NSString).lastPathComponent && file.path.hasSuffix("-"+file.sha256+".json")
             && file.path.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }
     }
-    private static func onlyKeys(_ object:Any,_ keys:Set<String>) throws -> [String:Any] {
+    nonisolated private static func onlyKeys(_ object:Any,_ keys:Set<String>) throws -> [String:Any] {
         guard let dictionary=object as? [String:Any],Set(dictionary.keys).isSubset(of:keys) else { throw PetStoreError.invalidCatalog };return dictionary
     }
     static func decodeIndex(_ data:Data) throws -> PetTagIndex {
@@ -79,7 +91,7 @@ struct PetTagCoverage: Equatable {
         return PetTagIndex(schemaVersion:x.schemaVersion,revision:x.revision,generatedAt:x.generatedAt,
                            taxonomy:x.taxonomy,sources:x.sources.filter { activeIDs.contains($0.sourceID) })
     }
-    static func verified(_ data:Data,file:PetTagFile)->Bool { data.count == file.bytes && hash(data) == file.sha256 }
+    nonisolated static func verified(_ data:Data,file:PetTagFile)->Bool { data.count == file.bytes && hash(data) == file.sha256 }
     static func decodeTaxonomy(_ data:Data,file:PetTagFile) throws -> PetTagTaxonomy {
         guard verified(data,file:file) else { throw PetStoreError.invalidCatalog }
         let raw=try onlyKeys(JSONSerialization.jsonObject(with:data),["schemaVersion","revision","facets"])
@@ -94,7 +106,7 @@ struct PetTagCoverage: Equatable {
         } }
         return t
     }
-    static func decodeShard(_ data:Data,source:PetTagSourceFile,allowed:Set<String>) throws -> PetTagShard {
+    nonisolated static func decodeShard(_ data:Data,source:PetTagSourceFile,allowed:Set<String>) throws -> PetTagShard {
         guard verified(data,file:source.file) else { throw PetStoreError.invalidCatalog }
         let raw=try onlyKeys(JSONSerialization.jsonObject(with:data),["schemaVersion","revision","sourceID","records"])
         guard let items=raw["records"] as? [Any] else { throw PetStoreError.invalidCatalog }
@@ -106,10 +118,8 @@ struct PetTagCoverage: Equatable {
                   row.tags.count <= 26,Set(row.tags).count == row.tags.count,Set(row.tags).isSubset(of:allowed) else { throw PetStoreError.invalidCatalog }
         };return s
     }
-    func tags(for theme:PetTheme)->[PetTag] {
-        guard let row=records[theme.id],let fingerprint=theme.tagFingerprint,row.fingerprint == fingerprint else { return [] }
-        let selected=Set(row.tags);return facets.flatMap(\.tags).filter { selected.contains($0.id) }
-    }
+    var lookup:PetTagLookup { .init(records:records,facets:facets) }
+    func tags(for theme:PetTheme)->[PetTag] { lookup.tags(for:theme) }
     var hasMetadata:Bool { !revision.isEmpty }
     func coverage(for themes:[PetTheme],sourceID:String = "") -> PetTagCoverage {
         let allowed=Set(facets.flatMap(\.tags).map(\.id))
@@ -205,7 +215,11 @@ struct PetTagCoverage: Equatable {
         var complete=true
         var rows=[String:PetTagEntry]();let allowed=Set(taxonomy.facets.flatMap(\.tags).map(\.id))
         for source in doc.sources {
-            if let bytes=await cache.read(source.file.path,limit:source.file.bytes),let shard=try? Self.decodeShard(bytes,source:source,allowed:allowed) {
+            guard generation == ticket,!Task.isCancelled else { return }
+            if let bytes=await cache.read(source.file.path,limit:source.file.bytes),
+               let shard=try? await Task.detached(priority:.utility,operation:{
+                   try Self.decodeShard(bytes,source:source,allowed:allowed)
+               }).value {
                 for row in shard.records { rows[source.sourceID+":"+row.id]=row }
             } else { complete=false }
         }

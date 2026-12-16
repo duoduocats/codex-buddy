@@ -45,13 +45,14 @@ struct SettingsView: View {
     var pageChanged: (BuddyPage) -> Void = { _ in }
     @StateObject private var usageNavigation = UsageNavigationState()
     @State private var selection: BuddyPage?
+    @State private var slideOnChange = false
     private var page: BuddyPage { selection ?? initialPage }
 
     var body: some View {
         HStack(spacing:0) {
             sidebar
             Rectangle().fill(BuddyPalette.hairline).frame(width:1).accessibilityHidden(true)
-            SettingsPagesHost(page:page,transitionOrder:BuddyPage.allCases) { item in
+            SettingsPagesHost(page:page,transitionOrder:BuddyPage.allCases,slideOnChange:slideOnChange,keepMounted:.pets) { item in
                 switch item {
                 case .menuBar:
                     return AnyView(SettingsOverviewPage(settings:model.panelSettings,reminders:model.reminders,
@@ -84,8 +85,10 @@ struct SettingsView: View {
     private var sidebar: some View {
         VStack(spacing:0) {
             SidebarBrand().padding(.top,30).padding(.bottom,28)
-            SidebarNavigation(selection:Binding(get:{page}, set:{selection=$0}))
-                .padding(.bottom,14)
+            SidebarNavigation(selection:page) { next, slide in
+                slideOnChange = slide
+                selection = next
+            }.padding(.bottom,14)
         }
         .frame(width:164)
         .background(BuddyPalette.navigation)
@@ -93,35 +96,28 @@ struct SettingsView: View {
 }
 
 private struct SidebarNavigation: View {
-    @Binding var selection: BuddyPage
+    let selection: BuddyPage
+    let select: (BuddyPage, Bool) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var isEnabled
     @FocusState private var focus: BuddyPage?
     @State private var hovered: BuddyPage?
-    @GestureState private var drag: BuddyNavigationMotion.VisualState?
+    @GestureState private var drag: BuddyNavigationMotion.Sidebar.Press?
+    @State private var heldSince: Date?
     private let pages = BuddyPage.allCases
-    private var settling: Animation? {
-        reduceMotion ? nil : .spring(response:0.32,dampingFraction:0.78)
-    }
 
     var body: some View {
         GeometryReader { proxy in
             let rail = BuddyNavigationMotion.Sidebar(height:proxy.size.height,count:pages.count)
             let side = rail.geometry.itemWidth
-            let active = drag?.previewIndex ?? pages.firstIndex(of:selection) ?? 0
-            let shape = RoundedRectangle(cornerRadius:side * 0.23,style:.continuous)
+            let press = drag.flatMap {
+                rail.visual(start:$0.start,location:$0.location,reduceMotion:reduceMotion)
+            }
+            let active = press?.previewIndex ?? pages.firstIndex(of:selection) ?? 0
             ZStack(alignment:.top) {
-                let diameter = drag?.width ?? side
-                let center = drag?.center ?? rail.geometry.center(active)
-                lens(shape)
-                    .frame(width:diameter,height:diameter)
-                    .offset(y:center - diameter / 2)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .animation(settling,value:drag != nil)
-                    .animation(settling,value:selection)
+                lens(rail,press:press,active:active)
                 VStack(spacing:rail.geometry.gap) {
                     ForEach(pages) { page in
                         button(page,side:side,highlighted:page == pages[active])
@@ -134,30 +130,64 @@ private struct SidebarNavigation: View {
                 .updating($drag) { value,state,transaction in
                     guard isEnabled else { return }
                     transaction.animation=nil
-                    state = rail.visual(start:value.startLocation,location:value.location,reduceMotion:reduceMotion)
+                    if state == nil {
+                        state = .init(at:value.startLocation,time:value.time)
+                    }
+                    state?.move(to:value.location)
                 }
                 .onEnded { value in
                     guard isEnabled, let index = rail.visual(start:value.startLocation,location:value.location,
                                                              reduceMotion:reduceMotion)?.previewIndex else { return }
-                    choose(pages[index])
+                    // SwiftUI may reset GestureState before onEnded. Only a
+                    // vertical drag needs a directional page transition.
+                    choose(pages[index],slide:BuddyNavigationMotion.Sidebar.Press.isDrag(value.translation.height))
                 })
+            .task(id:drag?.began) {
+                guard let began = drag?.began, !reduceMotion else { return }
+                do { try await Task.sleep(for:.milliseconds(125)) } catch { return }
+                guard !Task.isCancelled else { return }
+                heldSince = began
+            }
             .frame(maxWidth:.infinity,alignment:.top)
         }
     }
 
-    @ViewBuilder private func lens(_ shape: RoundedRectangle) -> some View {
-        let showGlass = drag != nil && !reduceTransparency && contrast != .increased
-        if #available(macOS 26.0,*), showGlass {
-            Color.clear.glassEffect(.regular.tint(BuddyPalette.accent.opacity(0.18)).interactive(!reduceMotion),in:shape)
-                .transition(.opacity)
-        } else {
-            shape.fill(BuddyPalette.selection)
-                .overlay(shape.strokeBorder(contrast == .increased ? BuddyPalette.accent : .clear))
-        }
+    private func lens(_ rail:BuddyNavigationMotion.Sidebar,press:BuddyNavigationMotion.VisualState?,active:Int) -> some View {
+        let side = rail.geometry.itemWidth
+        let shape = RoundedRectangle(cornerRadius:side * 0.23,style:.continuous)
+        let lifted = drag?.lifted(heldSince:heldSince) == true ? press : nil
+        let held = lifted != nil
+        let center = lifted?.center ?? rail.geometry.center(active)
+        let pointer = held ? drag : nil
+        let pull = pointer.map {
+            rail.pull(start:$0.start,location:$0.location,reduceMotion:reduceMotion)
+        } ?? .zero
+        let animate = !reduceMotion && NSApp.currentEvent?.type != .keyDown
+        let travel = Animation.spring(response:pointer?.moved == true ? 0.078 : 0.145,dampingFraction:0.94)
+        let lift = Animation.spring(response:held ? 0.2 : 0.26,dampingFraction:0.87)
+
+        // Keep a single surface alive from rest through press and release.
+        // A fixed layout frame lets position and lift settle independently.
+        return shape.fill(BuddyPalette.selection)
+            .overlay {
+                if #available(macOS 26.0,*), held && !reduceTransparency && contrast != .increased {
+                    Color.clear.glassEffect(.regular.tint(BuddyPalette.accent.opacity(0.12)),in:shape)
+                        .transition(.opacity)
+                }
+            }
+            .overlay(shape.strokeBorder(contrast == .increased ? BuddyPalette.accent : .clear))
+            .frame(width:side,height:side)
+            .scaleEffect(lifted?.stretch ?? 1)
+            .offset(pull)
+            .animation(animate ? lift : nil,value:held)
+            .offset(y:center - side/2)
+            .animation(animate ? travel : nil,value:center)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
-    private func choose(_ page: BuddyPage) {
-        if selection != page { selection=page }
+    private func choose(_ page: BuddyPage, slide: Bool = false) {
+        if selection != page { select(page,slide) }
         focus=page
     }
 

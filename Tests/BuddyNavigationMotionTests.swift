@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 @main struct BuddyNavigationMotionTests {
     static func check(_ condition:Bool,_ message:String,line:Int = #line) { if !condition { fatalError("\(message) at line \(line)") } }
@@ -10,6 +11,21 @@ import Foundation
               && visual.center+visual.width/2 <= geometry.width+allowance+0.000_001,"The lens has bounded visual overhang",line:line)
     }
     static func main() {
+        check(!BuddyNavigationMotion.Sidebar.Press.isDrag(0) && !BuddyNavigationMotion.Sidebar.Press.isDrag(-3),
+              "Click releases must show the destination without a page slide")
+        check(BuddyNavigationMotion.Sidebar.Press.isDrag(4) && BuddyNavigationMotion.Sidebar.Press.isDrag(-4),
+              "A vertical drag in either direction keeps its page transition")
+        let began = Date(timeIntervalSinceReferenceDate:100)
+        var tap = BuddyNavigationMotion.Sidebar.Press(at:CGPoint(x:44,y:44),time:began)
+        tap.move(to:CGPoint(x:46,y:46))
+        check(!tap.lifted(heldSince:nil),"A quick click with pointer jitter must not start a lift")
+        check(tap.lifted(heldSince:began),"A stationary hold still lifts the glass")
+        var next = BuddyNavigationMotion.Sidebar.Press(at:tap.start,time:began.addingTimeInterval(0.05))
+        check(!next.lifted(heldSince:began),"A previous hold must not leak into the next click")
+        next.move(to:CGPoint(x:44,y:40))
+        check(next.lifted(heldSince:nil),"Vertical drag must lift without waiting")
+        next.move(to:next.start)
+        check(next.lifted(heldSince:nil),"Reversing direction must keep the held size")
         for height in [540.0, 600, 720, 1000] {
             let sidebar = BuddyNavigationMotion.Sidebar(height:height-114,count:5)
             let track = sidebar.geometry
@@ -20,6 +36,19 @@ import Foundation
                 let press = sidebar.visual(start:start,location:start,reduceMotion:false)!
                 check(press.previewIndex==index && press.width > side && press.width == press.height,
                       "Lift both dimensions of the pressed square without moving its center")
+                check(sidebar.pull(start:start,location:start,reduceMotion:false) == .zero,
+                      "A centered click does not drift")
+                for sign in [-1.0,1.0] {
+                    let edge = CGPoint(x:start.x+sign*side*0.45,y:start.y+sign*side*0.45)
+                    let lean = sidebar.pull(start:edge,location:edge,reduceMotion:false)
+                    check(lean.width*sign > 0 && lean.height*sign > 0 && abs(lean.width)<5 && abs(lean.height)<5,
+                          "The visual lift follows the press without leaving its row")
+                    check(sidebar.pull(start:edge,location:edge,reduceMotion:true) == .zero,
+                          "Reduce Motion keeps the selected square centered")
+                    let end = CGPoint(x:edge.x,y:edge.y-sign*(track.stride/2-1))
+                    check(sidebar.visual(start:edge,location:end,reduceMotion:false)?.previewIndex==index,
+                          "The visual pull must not move the selection threshold")
+                }
                 for destination in 0..<5 {
                     let end = CGPoint(x:side/2,y:track.center(destination))
                     let drag = sidebar.visual(start:start,location:end,reduceMotion:false)!

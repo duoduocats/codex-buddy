@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // Selection belongs to the page host. This value only describes the lens while
 // dragging and emits one final index when a gesture ends successfully.
@@ -124,11 +125,45 @@ extension BuddyNavigationMotion {
     struct Sidebar {
         let geometry: Geometry
 
+        // A click only moves the selection. Hold or drag to pick it up.
+        // Once picked up, reversing through the start point must not drop it.
+        struct Press {
+            static func isDrag(_ distance: CGFloat) -> Bool { abs(distance) > 3 }
+
+            let began: Date
+            let start: CGPoint
+            private(set) var location: CGPoint
+            private(set) var moved = false
+
+            init(at start: CGPoint, time: Date) {
+                self.start = start
+                location = start
+                began = time
+            }
+
+            mutating func move(to point: CGPoint) {
+                location = point
+                moved = moved || Self.isDrag(point.y - start.y)
+            }
+
+            func lifted(heldSince: Date?) -> Bool { moved || heldSince == began }
+        }
+
         init(height: Double, count: Int) {
             let gap = 10.0
             let n = Double(max(1,count))
             let side = min(88, max(0, floor((height - gap * (n-1)) / (2*n)) * 2))
             geometry = Geometry(width:side*n + gap*(n-1),count:count,padding:0,gap:gap)
+        }
+
+        // Pull slightly toward the grab point, without shifting hit testing
+        // or changing which row wins at the midpoint of a drag.
+        func pull(start:CGPoint,location:CGPoint,reduceMotion:Bool) -> CGSize {
+            guard !reduceMotion, let index = geometry.index(at:start.y) else { return .zero }
+            let limit = geometry.itemWidth * 0.055
+            func lean(_ distance:Double) -> Double { min(limit,max(-limit,distance * 0.12)) }
+            return CGSize(width:lean(location.x - geometry.itemWidth/2),
+                          height:lean(start.y - geometry.center(index)))
         }
 
         func visual(start:CGPoint,location:CGPoint,reduceMotion:Bool) -> VisualState? {

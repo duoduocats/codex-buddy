@@ -281,6 +281,11 @@ final class PetFixture:URLProtocol {
         metricStore.open();try await wait(metricStore)
         precondition(metricStore.popularThemes.count == 2 && metricStore.popularThemes.first?.remoteID == "fixture-high--tester")
         precondition(metricStore.statistics(for:galleryPets[2]) == nil,"Missing source statistics must stay unknown, not become zero")
+        let previousRevision=metricStore.searchRevision
+        metricStore.refresh();try await wait(metricStore)
+        precondition(metricStore.searchRevision == previousRevision,"Unchanged feeds should not invalidate the ranked list")
+        let ranked=try await metricStore.search(.init(revision:previousRevision,query:"",sourceID:"",byInstalls:true,favoritesOnly:false))
+        precondition(ranked.first?.remoteID == "fixture-high--tester" && ranked.last?.remoteID == "fixture-unknown--tester")
         precondition(metricStore.matchingThemes(query:"Synthetic Author",byInstalls:true).last?.remoteID == "fixture-unknown--tester")
         precondition(metricStore.matchingThemes(query:"",sourceID:"senyo").isEmpty)
         precondition(PetFixture.requests.allSatisfy { $0.httpMethod == "GET" && $0.value(forHTTPHeaderField:"Authorization") == nil && $0.value(forHTTPHeaderField:"Cookie") == nil },"Reading heat must not send telemetry, likes, or credentials")

@@ -172,16 +172,25 @@ struct PetUninstallRequest:Identifiable {
         loading=true;sourceErrors=[:];cachedSources=Set(enabled.compactMap { catalogs[$0.id] == nil ? nil : $0.id })
         catalogTask=Task {
             defer { if generation == catalogGeneration { loading=false;catalogTask=nil } }
+            // Establish the locally known sort order before requesting images.
+            await refreshStatistics(enabled:enabled,generation:generation,cacheOnly:true)
+            guard visible,generation == catalogGeneration,!Task.isCancelled else { return }
             // Cache reads and validation happen away from the UI actor.
+            var restored = [String:[PetTheme]]()
             for source in enabled where catalogs[source.id] == nil {
                 let name=PetURL.key(source.catalogURL.absoluteString)+".json"
                 if let data=await cache.read(name,limit:source.maximumCatalogBytes),
                    let feed=try? await Task.detached(priority:.utility,operation:{try PetCatalog.decode(data,source:source)}).value {
                     guard visible,generation == catalogGeneration,!Task.isCancelled else { return }
-                    catalogs[source.id]=feed.pets;cachedSources.insert(source.id)
+                    restored[source.id]=feed.pets
                 }
             }
-            rebuildThemes()
+            guard visible,generation == catalogGeneration,!Task.isCancelled else { return }
+            if !restored.isEmpty {
+                catalogs.merge(restored) { _,new in new }
+                cachedSources.formUnion(restored.keys)
+                rebuildThemes()
+            }
             await withTaskGroup(of:(PetSource,Data?,String?).self) { group in
                 for source in enabled {
                     group.addTask {
@@ -193,16 +202,22 @@ struct PetUninstallRequest:Identifiable {
                     guard visible, generation == catalogGeneration, !Task.isCancelled else { group.cancelAll();return }
                     if let data {
                         do {
-                            let feed=try await Task.detached(priority:.utility) { try PetCatalog.decode(data,source:source) }.value
+                            let previous=catalogs[source.id]
+                            let (feed,changed)=try await Task.detached(priority:.utility) {
+                                let feed=try PetCatalog.decode(data,source:source)
+                                return (feed,previous != feed.pets)
+                            }.value
                             guard visible,generation == catalogGeneration,!Task.isCancelled else { return }
-                            catalogs[source.id]=feed.pets;cachedSources.remove(source.id)
-                            if let index=sources.firstIndex(where:{$0.id == source.id}), !source.builtIn {
+                            cachedSources.remove(source.id)
+                            if let index=sources.firstIndex(where:{$0.id == source.id}), !source.builtIn,
+                               sources[index].name != feed.name || sources[index].websiteURL != feed.websiteURL {
                                 sources[index].name=feed.name;sources[index].websiteURL=feed.websiteURL
+                                if !changed { searchRevision += 1 }
                             }
+                            if changed { catalogs[source.id]=feed.pets;rebuildThemes() }
                             try? await cache.write(data,name:PetURL.key(source.catalogURL.absoluteString)+".json")
                         } catch { sourceErrors[source.id]=L("目录格式不受支持", "Unsupported catalog") }
                     } else { sourceErrors[source.id]=error }
-                    rebuildThemes()
                 }
             }
             guard visible, generation == catalogGeneration, !Task.isCancelled else { return }
@@ -211,20 +226,25 @@ struct PetUninstallRequest:Identifiable {
             refreshed=Date();persistSources();refreshInstalled()
         }
     }
-    private func refreshStatistics(enabled:[PetSource],generation:Int) async {
+    private func refreshStatistics(enabled:[PetSource],generation:Int,cacheOnly:Bool = false) async {
         statisticsUnavailable=false
         guard let source=enabled.first(where:{$0.statisticsURL != nil}),let url=source.statisticsURL else {
-            popularity=[:];statisticsDate=nil;statisticsCached=false;return
+            if !popularity.isEmpty { popularity=[:] }
+            statisticsDate=nil;statisticsCached=false;return
         }
         let name="statistics-"+PetURL.key(url.absoluteString)+".json"
         func apply(_ snapshot:PetPopularitySnapshot,cached:Bool) {
-            popularity=Dictionary(uniqueKeysWithValues:snapshot.pets.map { (source.id+":"+$0.key,$0.value) })
+            let counts=Dictionary(uniqueKeysWithValues:snapshot.pets.map { (source.id+":"+$0.key,$0.value) })
+            if popularity != counts { popularity=counts }
             statisticsDate=snapshot.generatedAt;statisticsCached=cached
         }
-        if let data=await cache.read(name,limit:2_000_000),
-           let snapshot=try? await Task.detached(priority:.utility,operation:{try PetPopularitySnapshot.decode(data)}).value {
-            guard visible,generation == catalogGeneration,!Task.isCancelled else { return }
-            apply(snapshot,cached:true)
+        if cacheOnly {
+            if statisticsDate == nil, let data=await cache.read(name,limit:2_000_000),
+               let snapshot=try? await Task.detached(priority:.utility,operation:{try PetPopularitySnapshot.decode(data)}).value {
+                guard visible,generation == catalogGeneration,!Task.isCancelled else { return }
+                apply(snapshot,cached:true)
+            }
+            return
         }
         do {
             let data=try await client.data(from:url,limit:2_000_000,kind:.catalog)
@@ -325,10 +345,7 @@ struct PetUninstallRequest:Identifiable {
         return value
     }
     func search(_ request: PetSearchRequest) async throws -> [PetTheme] {
-        let all=favorites.map(\.theme)+themes
-        var labels=[String:[PetTag]]()
-        for theme in all { labels[theme.id]=tagStore?.tags(for:theme) ?? [] }
-        let snapshot=PetSearchSnapshot(themes:themes,favorites:favorites.map(\.theme),popularity:popularity,names:sourceNames,tags:labels)
+        let snapshot=PetSearchSnapshot(themes:themes,favorites:favorites.map(\.theme),popularity:popularity,names:sourceNames,tags:tagStore?.lookup ?? .init())
         return try await searchEngine.query(request,snapshot:snapshot)
     }
     func clearCache() async throws {

@@ -15,24 +15,32 @@ struct BuddyPetStoreView: View {
     @State private var showingGuide = false
     @State private var showingOptions = false
     @State private var showingStatistics = false
+    @StateObject private var results = PetQueryModel()
+
+    private var browsing:Bool { page == .discover || page == .favorites }
+    private var request:PetSearchRequest {
+        .init(revision:store.searchRevision,query:search,sourceID:sourceFilter,
+              byInstalls:sortByInstalls,favoritesOnly:page == .favorites,tagRevision:store.tagStore?.revision ?? "")
+    }
 
     var body: some View {
         VStack(spacing:0) {
-            header.padding(.horizontal,BuddyLayout.pageInset).padding(.top,20).padding(.bottom,12)
-            ScrollView {
-                VStack(alignment:.leading,spacing:18) {
-                    if let theme = store.selected { detail(theme).padding(20).buddySurface() }
-                    else {
-                        switch page {
-                        case .discover, .favorites:
-                            BuddyPetDiscoverView(store:store,search:search,sourceFilter:$sourceFilter,
-                                sortByInstalls:$sortByInstalls,favoritesOnly:page == .favorites)
-                        case .installed: installed.padding(20).buddySurface()
-                        case .sources: sources
+            header.padding(.horizontal,BuddyLayout.pageInset).padding(.vertical,16)
+            GeometryReader { viewport in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:18) {
+                        if let theme = store.selected { detail(theme).padding(20).buddySurface() }
+                        else {
+                            switch page {
+                            case .discover, .favorites:
+                                BuddyPetDiscoverView(store:store,results:results,request:request,viewportHeight:viewport.size.height)
+                            case .installed: installed.padding(20).buddySurface()
+                            case .sources: sources
+                            }
                         }
-                    }
-                }.padding(.horizontal,BuddyLayout.pageInset).padding(.top,4).padding(.bottom,20)
-                    .frame(maxWidth:.infinity,alignment:.leading)
+                    }.padding(.horizontal,BuddyLayout.pageInset).padding(.top,4).padding(.bottom,20)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                }.coordinateSpace(name:"pet-viewport")
             }
             if store.modifyingLocalLibrary {
                 HStack(spacing:10) {
@@ -64,6 +72,9 @@ struct BuddyPetStoreView: View {
             .onChange(of:store.visible) { if !$0 { addingSource=false;showingGuide=false;showingOptions=false } else { store.setInstalledPageVisible(page == .installed) } }
             .onChange(of:page) { store.setInstalledPageVisible($0 == .installed) }
             .onChange(of:search) { _ in if store.selected != nil { store.select(nil) } }
+            .onChange(of:store.sources) { sources in
+                if !sourceFilter.isEmpty && !sources.contains(where:{$0.id == sourceFilter && $0.enabled}) { sourceFilter="" }
+            }
             .onAppear {
                 if let index=CommandLine.arguments.firstIndex(of:"--pets-page"),CommandLine.arguments.count > index+1 {
                     page=PetStorePage(rawValue:CommandLine.arguments[index+1]) ?? .discover
@@ -73,7 +84,13 @@ struct BuddyPetStoreView: View {
     }
 
     private var header: some View {
-        HStack(spacing:14) {
+        HStack(spacing:12) {
+            if store.selected != nil {
+                Button { store.select(nil) } label: {
+                    Label(L("返回", "Back to ")+page.title,systemImage:"chevron.left")
+                        .frame(height:40).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(BuddyPalette.accent).fixedSize()
+            }
             if page == .sources {
                 searchField(L("搜索来源", "Search sources"),text:$sourceSearch).frame(maxWidth:.infinity)
                 Button { addingSource=true } label: {
@@ -85,11 +102,23 @@ struct BuddyPetStoreView: View {
                 searchField(page == .installed ? L("搜索已添加宠物", "Search added pets") : L("搜索宠物、作者", "Search pets, authors"),text:page == .installed ? $installedSearch : $search)
                     .frame(maxWidth:.infinity)
             }
-            if store.loading {ProgressView().controlSize(.small).accessibilityLabel(L("更新宠物目录", "Refreshing pet catalogs"))}
+            if browsing && store.selected == nil {
+                PetSourcePicker(sources:store.sources,selection:$sourceFilter).frame(width:192,height:40)
+                SettingsSegments(labels:[L("名称","Name"),L("热度","Popular")],selection:Binding(
+                    get:{sortByInstalls ? 1 : 0},set:{sortByInstalls = $0 == 1}),accessibilityLabel:L("排序","Sort"))
+                    .frame(width:156,height:40)
+                    .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(BuddyPalette.controlEdge.opacity(0.55)).allowsHitTesting(false))
+            } else if page == .installed {
+                Button { store.chooseInstalled() } label: {
+                    Label(L("打开 Codex 设置", "Open Codex settings"),systemImage:"arrow.up.right")
+                }.buttonStyle(.link).fixedSize()
+            }
             Button { if page == .installed { store.refreshLibrary() } else { store.refresh() } } label: {
-                Image(systemName:"arrow.clockwise").font(.system(size:18)).frame(width:38,height:38)
-                    .contentShape(RoundedRectangle(cornerRadius:9))
-            }.buttonStyle(.plain).buddySurface(radius:BuddyLayout.fieldRadius)
+                ZStack {
+                    if store.loading && page != .installed { ProgressView().controlSize(.small) }
+                    else { Image(systemName:"arrow.clockwise").font(.system(size:16,weight:.medium)) }
+                }.frame(width:40,height:40).contentShape(Rectangle())
+            }.buttonStyle(.plain).buddyField()
                 .disabled(page != .installed && store.loading).accessibilityLabel(L("刷新宠物", "Refresh pets"))
         }
     }
@@ -101,18 +130,19 @@ struct BuddyPetStoreView: View {
                 Button { text.wrappedValue="" } label:{Image(systemName:"xmark.circle.fill")}
                     .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(L("清除搜索", "Clear search"))
             }
+            if browsing && store.selected == nil && results.completed == request {
+                let count=results.themes.count.formatted()
+                Text(L("\(count) 个主题","\(count) themes")).font(BuddyLayout.caption)
+                    .foregroundStyle(BuddyPalette.secondary).monospacedDigit().fixedSize()
+            }
         }.font(.system(size:14)).padding(.horizontal,14).frame(height:40)
             .buddyField(focused:searchFocused)
     }
 
     private func detail(_ theme:PetTheme) -> some View {
         VStack(alignment:.leading,spacing:24) {
-            Button { store.select(nil) } label: {
-                Label(L("返回", "Back to ")+page.title,systemImage:"chevron.left").font(.system(size:14))
-                    .padding(.vertical,7).padding(.trailing,14).contentShape(Rectangle())
-            }.buttonStyle(.plain)
             PetDetailLayout {
-                PetAnimatedPreview(image:store.sheet,loading:store.preparing,error:store.detailError,thumbnail:store.selectedThumbnail).frame(height:610)
+                PetAnimatedPreview(image:store.sheet,loading:store.preparing,error:store.detailError,thumbnail:store.selectedThumbnail)
                 detailInformation(theme)
             }
             if let error=store.detailError {
@@ -125,14 +155,16 @@ struct BuddyPetStoreView: View {
         }
     }
     private func detailInformation(_ theme:PetTheme) -> some View {
-        VStack(alignment:.leading,spacing:20) {
+        VStack(alignment:.leading,spacing:16) {
             HStack(alignment:.top) {
                 Text(theme.name).font(.system(size:26,weight:.semibold)).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
                 Spacer(minLength:12)
-                PetFavoriteButton(theme:theme,store:store)
+                PetFavoriteButton(theme:theme,store:store,favorite:store.isFavorite(theme))
             }
-            Text(theme.author).font(.system(size:14)).foregroundStyle(.secondary).textSelection(.enabled)
-            Text(store.sourceName(theme.sourceID)).font(.system(size:14)).foregroundStyle(.secondary)
+            VStack(alignment:.leading,spacing:6) {
+                Label(theme.author,systemImage:"person").textSelection(.enabled)
+                Label(store.sourceName(theme.sourceID),systemImage:"square.stack.3d.up")
+            }.font(.system(size:13)).foregroundStyle(BuddyPalette.secondary)
             Divider()
             Text(description(theme)).font(.system(size:14)).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
             if let package=store.preparedPackage {
@@ -171,7 +203,7 @@ struct BuddyPetStoreView: View {
             }
             Divider()
             HStack(alignment:.top,spacing:18) {
-                Text(L("授权", "License")).font(.system(size:13)).foregroundStyle(.secondary).frame(width:44,alignment:.leading)
+                Text(L("授权", "License")).font(.system(size:13)).foregroundStyle(.secondary).fixedSize()
                 Text(theme.license).font(.system(size:13)).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
             }
             Divider()
@@ -186,11 +218,7 @@ struct BuddyPetStoreView: View {
     }
 
     private var installed: some View {
-        VStack(alignment:.leading,spacing:0) {
-            HStack {
-                Spacer()
-                Button { store.chooseInstalled() } label:{Label(L("打开 Codex 设置", "Open Codex settings"),systemImage:"arrow.up.right")}.buttonStyle(.link)
-            }.padding(.bottom,18)
+        LazyVStack(alignment:.leading,spacing:0) {
             let filtered=store.installed.filter { installedSearch.isEmpty || ($0.name+" "+($0.sourceID.map(store.sourceName) ?? "")).localizedCaseInsensitiveContains(installedSearch) }
             if !filtered.isEmpty && store.cloudLibrary != nil { Text(L("本地", "Local")).font(.system(size:13,weight:.semibold)).foregroundStyle(.secondary).padding(.bottom,8) }
             if filtered.isEmpty && store.cloudLibrary == nil { emptyState(L("暂无本机宠物", "No installed pets")) }

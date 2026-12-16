@@ -34,8 +34,10 @@ struct PetFavoritesRepository {
     // Only a matching source-qualified identity may refresh a saved snapshot.
     // A refreshed catalog must never change when the user saved the theme.
     static func updating(_ favorites:[PetFavorite],with themes:[PetTheme]) -> [PetFavorite] {
+        guard !favorites.isEmpty else { return [] }
+        let savedIDs=Set(favorites.map(\.id))
         var current=[String:PetTheme]()
-        for theme in themes where valid(theme) { current[theme.id]=theme }
+        for theme in themes where savedIDs.contains(theme.id) && valid(theme) { current[theme.id]=theme }
         return favorites.map { favorite in
             guard let theme=current[favorite.id] else { return favorite }
             return PetFavorite(theme:theme,savedAt:favorite.savedAt)
