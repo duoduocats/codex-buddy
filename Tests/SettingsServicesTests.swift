@@ -150,6 +150,15 @@ import ServiceManagement
         check(BuddyPage.allCases == [.menuBar, .overview, .messages, .pets, .general],"Sidebar order must match the five destinations")
         check(made.values.allSatisfy { $0 == 1 } && made.count == BuddyPage.allCases.count && container.subviews.count == 1,
               "Revisit hosts must be reused and hidden pages must not participate in layout")
+        pages.show(.pets,in:container,keepMounted:.pets,content:content)
+        let gallery=container.subviews.first!
+        pages.show(.overview,in:container,keepMounted:.pets,content:content)
+        check(gallery.isHidden && gallery.autoresizingMask.isEmpty && container.subviews.filter { !$0.isHidden }.count == 1,
+              "The parked gallery should not participate in resizing or hit testing")
+        container.setFrameSize(.init(width:1030,height:720))
+        pages.show(.pets,in:container,keepMounted:.pets,content:content)
+        check(container.subviews.count == 1 && container.subviews.first === gallery && !gallery.isHidden && gallery.frame == container.bounds,
+              "Reopen the same gallery in the current window bounds")
         print("Navigation checks passed: one host per page, retained page state and only visible-page layout")
 
         let panes = RetainedPages<UsageSubpage>.Coordinator()

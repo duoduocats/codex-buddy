@@ -117,9 +117,9 @@ struct PetAnimatedPreview:View {
                     PetSpriteView(image:image,playing:playback.effectivePlaying,action:action,onActionChange:{displayedAction=$0},onPreparationChange:{preparingFrames=$0})
                         .padding(42).accessibilityLabel(L("Pet 动作预览", "Pet animation preview"))
                         .overlay { if displayedAction == nil && !preparingFrames { Text(L("该动作暂无画面", "No frames for this animation")).font(.system(size:12)).foregroundStyle(.secondary) } }
-                } else if loading, let thumbnail {
+                } else if let thumbnail {
                     Image(nsImage:thumbnail).resizable().interpolation(.high).scaledToFit().padding(42)
-                        .overlay(alignment:.bottom) { ProgressView().controlSize(.small).padding(20) }
+                        .overlay(alignment:.bottom) { if loading { ProgressView().controlSize(.small).padding(20) } }
                 } else if loading {
                     VStack(spacing:14) { ProgressView();Text(L("载入宠物预览…", "Loading pet preview…")).foregroundStyle(.secondary) }
                 } else {
@@ -128,7 +128,7 @@ struct PetAnimatedPreview:View {
                         Text(error ?? L("选择宠物查看预览", "Select a pet to preview")).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }.padding(24)
                 }
-            }.frame(maxWidth:.infinity).frame(height:410)
+            }.frame(maxWidth:.infinity).frame(height:image == nil ? 410 : 338)
             if let image {
                 Divider()
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:6),spacing:8) {

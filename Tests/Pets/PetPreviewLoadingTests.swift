@@ -50,6 +50,55 @@ private actor HeldPreviewClient:PetFetching {
 }
 
 enum PetPreviewLoadingTests {
+    @MainActor private static func grid(root:URL,sprite:Data,base:PetTheme,preferences:UserDefaults) async throws {
+        let wide=CGRect(x:0,y:0,width:1027,height:700)
+        let idle=PetGridWindow(rect:wide,speed:0,count:8400)
+        precondition(idle.visible == 0..<12 && idle.ahead.isEmpty && idle.allowsDownload(sprite:true))
+        let narrow=PetGridWindow(rect:.init(x:0,y:0,width:747,height:386),speed:0,count:8400)
+        precondition(narrow.visible == 0..<6 && narrow.ahead.isEmpty)
+        let slow=PetGridWindow(rect:wide,speed:600,count:8400)
+        let quick=PetGridWindow(rect:wide,speed:1650,count:8400)
+        precondition(slow.ahead == 12..<16 && quick.ahead == 12..<20)
+        precondition(slow.allowsDownload(sprite:false) && !slow.allowsDownload(sprite:true))
+        let reverse=PetGridWindow(rect:wide.offsetBy(dx:0,dy:940),speed:-1650,count:8400)
+        precondition(reverse.ahead == 12..<16 && reverse.visible.lowerBound == 16)
+        let fling=PetGridWindow(rect:wide,speed:6000,count:8400)
+        precondition(fling.ahead.isEmpty && !fling.allowsDownload(sprite:false))
+        let last=PetGridWindow(rect:wide.offsetBy(dx:0,dy:470),speed:700,count:11)
+        precondition(last.visible == 8..<11 && last.ahead.isEmpty)
+
+        let items=(0..<12).map { i -> PetTheme in
+            var item=base
+            item.remoteID="sample-\(i)"
+            item.previewURL=URL(string:"https://example.com/preview-\(i).png")
+            item.previewIsSprite=true
+            return item
+        }
+        let client=PreviewFixtureClient(bodies:Dictionary(uniqueKeysWithValues:items.map { ($0.previewURL!,sprite) }))
+        let store=ThemeStoreModel(preferences:preferences,client:client,cacheDirectory:root.appendingPathComponent("grid"),libraryRoot:root)
+        store.usePreview(themes:items)
+        let grid=PetGridThumbnails()
+        let first=CGRect(x:0,y:0,width:220,height:160)
+        grid.display(items,store:store)
+        let before=await client.requestCount()
+        precondition(before==0,"Receiving a catalog alone must not fetch images")
+        grid.scroll(to:first)
+        for _ in 0..<400 where store.cachedThumbnail(for:items[0]) == nil { try await Task.sleep(for:.milliseconds(5)) }
+        precondition(store.cachedThumbnail(for:items[0]) != nil)
+        for row in 1...9 { grid.scroll(to:first.offsetBy(dx:0,dy:CGFloat(row*195))) }
+        for _ in 0..<400 where store.cachedThumbnail(for:items[9]) == nil { try await Task.sleep(for:.milliseconds(5)) }
+        let after=await client.requestCount()
+        precondition(store.cachedThumbnail(for:items[9]) != nil && after==2,"Only the first and final rows should download")
+        grid.scroll(to:first)
+        grid.scroll(to:first.offsetBy(dx:0,dy:1950))
+        grid.stop()
+        try await Task.sleep(for:.milliseconds(160))
+        let stopped=await client.requestCount()
+        precondition(stopped==2,"Closing the gallery must cancel pending scroll work")
+        store.close()
+        print("Pet grid passed: viewport bounds, velocity, reversal, skipped rows and cancellation")
+    }
+
     @MainActor static func run(root:URL,sprite:Data) async throws {
         let source=try PetSource.custom(url:URL(string:"https://example.com/catalog.json")!)
         var theme=try PetCatalog.decode(PetStoreTests.feed,source:source).pets[0]
@@ -59,6 +108,7 @@ enum PetPreviewLoadingTests {
         theme.licenseURL=licenseURL;theme.previewURL=imageURL;theme.previewIsSprite=true
         let preferences=PetTestPreferences()
         preferences.set(try JSONEncoder().encode(PetSource.defaults.map { var value=$0;value.enabled=false;return value }+[source]),forKey:"pets.sources")
+        try await grid(root:root,sprite:sprite,base:theme,preferences:preferences)
         let client=PreviewFixtureClient(bodies:[source.catalogURL:PetStoreTests.feed,theme.manifestURL:PetStoreTests.manifest,imageURL:sprite,licenseURL:Data("Synthetic license only".utf8)],delays:[licenseURL:250_000_000])
         let store=ThemeStoreModel(preferences:preferences,client:client,cacheDirectory:root.appendingPathComponent("preview-loading"),libraryRoot:root)
         store.open();try await PetStoreTests.wait(store)

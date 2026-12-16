@@ -9,6 +9,8 @@ typealias SettingsPagesHost = RetainedPages<BuddyPage>
 struct RetainedPages<Page: Hashable>: NSViewRepresentable {
     let page: Page
     var transitionOrder: [Page] = []
+    var slideOnChange = false
+    var keepMounted: Page?
     let content: (Page) -> AnyView
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -23,19 +25,24 @@ struct RetainedPages<Page: Hashable>: NSViewRepresentable {
     }
 
     func updateNSView(_ container: NSView, context: Context) {
-        let animate = !reduceMotion && NSApp.currentEvent?.type != .keyDown
-        context.coordinator.show(page, in: container, order:animate ? transitionOrder : [], content:content)
+        let animate = slideOnChange && !reduceMotion && NSApp.currentEvent?.type != .keyDown
+        context.coordinator.show(page, in: container, order:animate ? transitionOrder : [], keepMounted:keepMounted, content:content)
     }
 
     @MainActor final class Coordinator {
         private var hosts: [Page: NSHostingView<AnyView>] = [:]
         private(set) var page: Page?
 
-        func show(_ next: Page, in container: NSView, order: [Page] = [], content: (Page) -> AnyView) {
+        func show(_ next: Page, in container: NSView, order: [Page] = [], keepMounted: Page? = nil, content: (Page) -> AnyView) {
             guard next != page else { return }
             if let page {
                 hosts[page]?.layer?.removeAnimation(forKey:"sidebarSlide")
-                hosts[page]?.removeFromSuperview()
+                if page == keepMounted {
+                    hosts[page]?.isHidden = true
+                    hosts[page]?.autoresizingMask = []
+                } else {
+                    hosts[page]?.removeFromSuperview()
+                }
             }
             let host: NSHostingView<AnyView>
             if let cached = hosts[next] {
@@ -47,7 +54,11 @@ struct RetainedPages<Page: Hashable>: NSViewRepresentable {
                 hosts[next] = host
             }
             host.frame = container.bounds
-            container.addSubview(host)
+            if host.superview !== container { container.addSubview(host) }
+            else {
+                host.autoresizingMask = [.width, .height]
+                host.isHidden = false
+            }
             // Only move the new presentation layer. Layout and hit testing stay
             // anchored, and the previous page never needs to stay on screen.
             if let page, let from = order.firstIndex(of:page), let to = order.firstIndex(of:next),

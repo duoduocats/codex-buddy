@@ -44,6 +44,11 @@ enum PetFavoritesTests {
         precondition(refreshed[0].theme==theme && refreshed[0].savedAt==date)
         precondition(refreshed[1]==otherFavorite,"Disabled or unavailable sources keep their saved metadata")
         precondition(PetFavoritesRepository.updating([favorite],with:[])==[favorite])
+        precondition(PetFavoritesRepository.updating([],with:[theme]).isEmpty)
+        var malformed=theme
+        malformed.author="  "
+        precondition(PetFavoritesRepository.updating([favorite],with:[malformed])==[favorite],
+                     "A matching ID must not bypass validation of favorite metadata")
 
         for keyPath in [\PetTheme.manifestURL,\PetTheme.websiteURL] {
             var invalid=favorite
