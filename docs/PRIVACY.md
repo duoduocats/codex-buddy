@@ -8,7 +8,7 @@
 - **社区宠物**：公开来源读取请求不携带 ChatGPT 登录信息。素材按需加载，不包含在应用包中。Buddy 与独立 Codex Pets 的收藏、来源和缓存分别保存。本机安装和卸载需确认，不读取或修改 Codex 的内部选中状态。
 - **云端宠物**：打开已安装页面时，可使用当前登录状态读取云端宠物列表；可见缩略图通过服务提供的临时图片地址加载。列表、临时地址和缩略图缓存在内存中。删除云端宠物需单独确认后，才向官方服务发送删除请求。
 - **用量图片**：图片在本机生成，包含所选日期范围的曲线和使用统计，不包含账号或登录信息。保存、复制或分享由你主动操作，分享对象和服务由你选择。
-- **通知**：面板消息默认开启，可在用量助手中关闭接收。macOS 系统提醒默认关闭，需主动开启并获得系统通知权限；系统提醒与面板消息的选择分别管理。
+- **通知**：面板消息默认开启，可在「顶栏」中关闭接收。macOS 系统提醒默认关闭，需主动开启并获得系统通知权限；系统提醒与面板消息的选择分别管理。
 
 反馈问题时，请先检查截图或日志，避免公开账号信息和登录令牌。安全问题请参阅 [安全反馈](../SECURITY.md)。
 
@@ -20,6 +20,6 @@
 - **Community pets**: Public-source requests do not carry ChatGPT login information. Artwork loads on demand and is not bundled. Buddy and the standalone Codex Pets app keep separate favorites, sources and caches. Local installation and removal require confirmation and do not read or change Codex's internal selected-pet state.
 - **Cloud pets**: Opening Installed can use your current login to read cloud pets. Visible thumbnails load through temporary image addresses provided by the service. Lists, temporary addresses and thumbnails are cached in memory. A cloud pet is deleted through the official service only after a separate confirmation.
 - **Usage images**: Images are generated on your Mac and contain the selected chart range and usage statistics, without account or login information. You choose when to save, copy, or share, and which service or recipient to use.
-- **Notifications**: Panel messages are on by default and can be disabled in Usage assistant. macOS system alerts are off by default and require explicit enablement and notification permission. System alerts and panel-message choices are managed separately.
+- **Notifications**: Panel messages are on by default and can be disabled in Menu Bar. macOS system alerts are off by default and require explicit enablement and notification permission. System alerts and panel-message choices are managed separately.
 
 Before reporting a problem, check screenshots or logs for account information and login tokens. For security concerns, see [Security reporting](../SECURITY.md).
