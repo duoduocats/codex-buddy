@@ -1,82 +1,68 @@
 <p align="center">
-  <img src="docs/images/app-icon.png" width="88" alt="CodexBuddy app icon" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-icon-dark.png">
+    <img src="docs/images/app-icon.png" width="88" alt="CodexBuddy Ice Porcelain cat icon">
+  </picture>
 </p>
 
-# CodexBuddy — macOS menu bar ChatGPT / Codex usage monitor
+# CodexBuddy — Codex usage monitor and token tracker for the macOS menu bar
 
-English · [简体中文](README.md) · [Download stable](https://github.com/duoduocats/codex-buddy/releases/latest) · [Beta guide](docs/BETA.md#english)
+[Download 3.0.0 for Mac](https://github.com/duoduocats/codex-buddy/releases/download/v3.0.0/Codex-Buddy-3.0.0-arm64.dmg) · [Installation](#download-and-install) · [Release notes](releases/v3.0.0.md) · [简体中文](README.md)
 
-See your **remaining ChatGPT / Codex quota, reset countdown, and daily token usage** in the Mac menu bar. Click the icon to open quota details and a usage chart.
+**Will your Codex quota last until the next reset?** CodexBuddy shows your remaining percentage or reset countdown in the Mac menu bar. Click the icon to check your weekly limit, the five-hour limit if available, and daily token usage.
 
-A native macOS utility for **Apple Silicon · macOS 13+**. It uses your existing local ChatGPT / Codex login; no separate API key is needed.
+**Apple Silicon · macOS 13 or later · English and Simplified Chinese · GPL-3.0**<br>
+This native Swift app uses your existing ChatGPT or OpenAI Codex sign-in on this Mac. No separate API key is required.
 
-This page describes the current [stable release, 2.5.2](https://github.com/duoduocats/codex-buddy/releases/tag/v2.5.2), including the redesigned main window, live preview, usage trends and forecast, and integrated pet store.
+<img src="docs/images/forecast-en.png" width="880" alt="Codex usage forecast with 30% remaining, estimated depletion at 03:05 and the regular reset at 06:05">
 
-## DuoDuoCat
+*All screenshots use sample data. Here, the quota would run out three hours before the next reset. The blue line shows the regular forecast and the orange line shows a hypothetical extra reset.*
 
-Choose **DuoDuoCat** or the classic Ring. See quota, a reset countdown, and available resets in one small icon. Switch themes in Settings at any time.
+## How to check Codex usage limits and reset times
 
-<img src="docs/images/overview-en.png" width="420" alt="CodexBuddy English interface: DuoDuoCat menu bar icon and expanded panel with remaining quota, next reset time, daily token chart, and usage statistics" />
+Click the cat or ring in your Mac menu bar. CodexBuddy shows the weekly limit first when available. If your account has several quota windows, click the name in the top left to switch. Click the gear to open the main window.
 
-## Features
+| Question | Where to look |
+| --- | --- |
+| How much quota is left? | The quota ring and **Next reset** in the menu bar panel |
+| When might I run out? | **Usage → Usage forecast** compares estimated depletion with the regular reset |
+| Which days used the most tokens? | Hover over the heatmap or chart in **Usage → Usage trends** |
+| Is a global reset or credit grant scheduled? | Select a date in **Resets** for the event, announcement time and source |
+| When do my reset credits expire? | Enable **Reset details** under **Menu Bar**, then open the menu bar panel |
 
-- **Quota at a glance:** choose Ring or DuoDuoCat, with a reset countdown or remaining percentage in the center. Four dots represent available resets when the service provides them.
-- **Daily token chart:** view daily usage over 7, 14, or 30 days. If today’s record is not available yet, the chart ends yesterday; a reported zero still appears.
-- **Five usage statistics:** lifetime tokens, peak daily tokens, longest task, longest streak, and current streak.
-- **Trends and forecast:** annual token activity, linked daily, weekly and cumulative charts, and comparisons between recorded quota history and extra-reset scenarios.
-- **Pet themes:** browse eleven community sources, search and save favorites, preview animations, install locally and manage added pets.
-- **Share usage images:** turn the selected date range and statistics into an image to share, save, or copy through the system menu.
-- **Messages and reset reminders:** receive announcements in the panel, with countdowns when an exact reset time is announced and optional system notifications.
-- **Messages and special activity:** browse announcements and open Tibo’s 28-day challenge from the floating calendar, with records retained after the activity ends.
-- **In-app updates:** see your installed version and release notes, then download and install new versions within the app.
-- **Your choice of display:** hide the daily usage section or sharing button, or enable launch at login.
-- **English and Simplified Chinese:** the interface follows macOS preferred languages; reset dates follow your system time zone and 12 / 24-hour preferences.
+<details>
+<summary>See the menu bar panel and customization options</summary>
 
-Enable **Reset details** under **Usage → Usage assistant → Panel** to see when your available resets expire. Choose **All** or **Upcoming**; upcoming details default to the next 7 days, with 1 / 3 / 7 / 14 / 30-day windows. Resets with the same expiration time are grouped together.
+<img src="docs/images/overview-en.png" width="365" alt="DuoDuoCat menu bar panel showing weekly quota, reset credit expiry dates and 14 days of token usage">
 
-## Main window and usage
+- Choose DuoDuoCat or Ring in **Menu Bar**. Four dots indicate available resets. The preview updates as you adjust the controls.
+- Choose 7, 14 or 30 days for the daily chart. You can enable sharing separately for the current quota and daily usage. Turn on **Copy image directly** to copy the image in one click.
+- Reset details show all credits or upcoming expirations within 1, 3, 7, 14 or 30 days. The upcoming view defaults to 7 days and groups credits with identical expiration times.
+- **General** includes appearance, launch at login, system alerts, updates, pet data transfer and cache cleanup. Closing the main window leaves CodexBuddy running in the menu bar.
 
-The main window has **Usage, Pets, Messages, and General**. The Dock icon appears while the main or activity window is open; closing all windows keeps the app running in the menu bar.
+</details>
 
-**Usage assistant** places display options around a combined menu-bar and expanded-panel sample. Settings update the preview immediately. The sample is labelled **Sample data preview**; the real menu bar and panel continue to show your account usage. macOS 26 uses native Liquid Glass bottom navigation with dragging; older systems use a compatible style. System motion and transparency preferences are respected.
+## Usage forecast and token activity
 
-In **Usage trends**, the annual token calendar is independent of the chart's 30-day, 90-day or one-year range. Hover either view to link dates and inspect exact token counts. Daily and weekly curves render missing buckets at zero, while cumulative curves carry known totals forward. Missing source records are not rewritten, and partial totals show “≥”.
+The forecast uses quota changes recorded on this Mac. Your estimate changes with your pace. When there are too few samples, the app shows a budget reference. It cannot reconstruct missing quota history.
 
-**Usage forecast** shows recorded quota history and a regular curve. Enable **Extra reset (simulation)** and choose a date to compare a hypothetical scenario on the same chart. Limited observations use a labelled budget reference. Simulations do not alter real quota or promise an official reset; past unrecorded readings cannot be recovered.
+Turn on **Extra reset (scenario)** to compare the regular forecast with a reset on a date you choose. If the next global reset has a confirmed time, you can use it in the simulation. Simulations never change your account balance.
 
-## Pet themes
+The annual token heatmap and trend chart highlight the same date on hover. Choose 30 days, 90 days or one year and switch between daily, weekly and cumulative usage. The summary includes lifetime tokens, peak daily usage, longest task, longest streak and current streak.
 
-Use **Discover, Favorites, Installed, Sources** within **Pets** to browse community themes, search and filter by source, sort by name or popularity, and keep local favorites. Animation previews and v2 look-direction previews are supported. Tag filters are temporarily removed; existing tag descriptions and local metadata are retained.
+<img src="docs/images/trends-en.png" width="880" alt="Codex token tracker with an annual activity heatmap, 30-day token usage chart and five summary metrics">
 
-Choose **Install locally**, review the author, license and destination, then confirm. In Codex settings, open **Pets**, refresh, and choose the companion. Installed themes can be moved to Trash, and replacing a package keeps a recovery copy.
+## Reset calendar and reminders
 
-Installed also lists readable Codex cloud pets for the current account. Visible thumbnails load automatically; deleting a cloud pet requires confirmation. Eleven sources are built in after retiring Petdex, with existing pets preserved. Artwork loads on demand and is not bundled.
+A **quota reset** restores usage capacity. A **reset credit grant** gives you resets to use. The calendar separates the announcement time from the scheduled event. Check your account for actual availability and the menu bar panel for credit expiry dates.
 
-Buddy and the standalone Codex Pets app keep separate favorites, sources and caches while recognizing the same Codex pet directory.
+Choose reset reminders or activity messages in **Menu Bar → Messages**. For macOS notifications, also enable **General → System alerts** and allow notifications. You can keep panel messages on while system alerts are off.
 
-**General** separates app preferences, updates, app data and traffic statistics. Manage launch at login, system alerts and Beta reception there. Cache cleanup preserves quota history and personal data.
+## Codex Pets
 
-## Messages and updates
+Browse 11 built-in community sources, sort by name or popularity, search by pet or author, save favorites and preview animations. Thumbnails load as you scroll. Fast scrolling pauses new image requests.
 
-See quota-reset notices and other messages in the expanded panel, with times following your Mac’s time zone and regional format. When an exact reset time is officially announced, the message shows that time and a countdown; other messages show their publication time, or a clearly labelled collection time when the original time cannot be verified. Expired messages disappear. Click **×** to dismiss a message temporarily; it returns when you reopen the app if it is still valid.
-
-**Messages** retains a scrollable list of recent announcements, with past notices marked in their time row.
-
-Under **Usage → Usage assistant → Panel**, **Messages** controls receipt and display, with separate Reset reminders and Activity messages choices. **System alerts** in **General** independently pushes the same selected message types to macOS Notification Center. Turning off Messages stops receiving and push alerts, hides activity entries and closes the activity window.
-
-The panel shows messages, quota, reset expiry details and daily tokens in that order. Use **View activity** on an activity message or the **Special activity** calendar in **Messages** to open **Tibo’s 28-day challenge**. Challenge dates follow Pacific time; message timestamps follow your Mac’s time zone. After the challenge ends, its entry leaves the expanded panel, while **Past activity** in **Messages** retains the records. System alerts follow your selected message types; disabling push keeps messages available in the panel.
-
-Under **Messages**, turn **Reset reminders** and **Activity messages** on or off independently. Each type controls receiving, displaying and pushing its content. Turning off Activity messages also closes the activity window. Turning off the master disables both child controls while preserving their choices.
-
-During the campaign, messages and activity records check for updates every five minutes. Opening the activity window or recovering the network triggers a follow-up check. Failed reads retry automatically while keeping saved records.
-
-<img src="docs/images/challenge-en.png" width="720" alt="Tibo’s 28-day challenge: day-by-day progress, improvement details and original-post links" />
-
-Use **Check for updates** under **General → Updates** to see new versions and release notes. Download updates there or from the expanded panel. This stable release uses the notify policy: detection shows a download prompt, and installation requires confirmation.
-
-Beta updates are off by default. Enable **Receive Beta updates** under **General → Updates** to receive Beta releases. With it off, both automatic and manual checks use stable releases only. Turning Beta off does not downgrade the app; a newer installed Beta waits for a later stable release.
-
-Settings shows the last successful update check. Temporary connection failures retry automatically, and failed updates preserve a working version.
+Select **Install locally** and check the author, license and destination before confirming. Refresh the pet list in Codex settings and select the pet there. **Installed** shows local pets and cloud pets available to your account. Cloud deletion requires separate confirmation. CodexBuddy and the standalone Codex Pets app can recognize the same local pet directory while keeping their favorites, sources and caches separate.
 
 ## Download and install
 
@@ -96,55 +82,48 @@ Current releases are ad hoc signed and are not Apple notarized. After confirming
 
 macOS saves the app as a security exception. These steps apply to developer-verification or notarization alerts. If macOS reports malware or a damaged file, stop and check the download. See [Apple's instructions](https://support.apple.com/en-us/102445).
 
-## Default settings
+## Upgrade to stable 3.0.0
 
-| Setting | First-install default |
-| --- | --- |
-| Menu bar theme | DuoDuoCat; Ring is available |
-| Menu bar display | Reset countdown; percentage is available |
-| Daily token usage | On |
-| Show sharing button | On |
-| Messages | On |
-| Reset reminders / Activity messages | Both on; each can be disabled |
-| Show reset details | Off; choose All or Upcoming |
-| System alerts | Off; enabling requests system notification permission |
-| Launch at login | Off |
-| Receive Beta updates | Off |
-
-Upgrades preserve your settings. Turning off daily token usage hides the chart and statistics in the lower part of the panel.
-
-## Lightweight and private
-
-A native macOS app with a current download of about **4 MB**. It uses your existing local login to check quota, without reading conversations or project code. Usage images are created on your Mac; you choose when to save or share them.
-
-See the [privacy policy](docs/PRIVACY.md).
+In **General → Updates**, click **Check for updates**. When 3.0.0 appears, click **Download update** to confirm installation. Both stable and 3.0 Beta users can upgrade without opting into Beta releases. Your settings carry over.
 
 ## Frequently asked questions
 
-### Which ChatGPT / Codex limits can I see?
+### Why am I missing the update prompt?
 
-Codex usage limits, remaining quota, the next reset time, and available resets provided for your signed-in account. If multiple quota windows are available, choose one in the expanded panel. Missing metrics show “—”. Token counts and quota percentages measure different things.
+Routine checks normally run six hours apart. Network failures or server rate limits can delay them. **General → Updates** shows the last successful check and available version. The download arrow beside the gear in the menu bar panel appears only for an eligible update.
 
-### Why is data unavailable after signing in?
+### Can I convert token counts directly to a quota percentage?
 
-Check that ChatGPT / Codex is signed in on your Mac, then click the panel's refresh button. If data is still unavailable, check your connection and try updating to the latest version.
+The percentage tracks remaining capacity in a quota window. Token counts measure usage. The daily and weekly trend lines plot gaps as zero, while the cumulative view carries forward known usage. A “≥” indicates a partial total.
 
-### Why did I not receive a message notification?
+### Why is usage missing after sign-in?
 
-Enable Messages and the desired types under Panel, enable System alerts and check **System Settings → Notifications → CodexBuddy**. Focus settings, an unavailable connection, quitting the app, or device sleep may affect notifications.
+Check that you are signed in to ChatGPT or Codex on this Mac, then click refresh in the menu bar panel. Unavailable metrics show “—”. If needed, check your network connection and app version.
 
-### Are Intel Macs supported?
+### Why am I missing reset notifications?
 
-The current release artifact supports Apple Silicon (arm64) only and requires macOS 13 or later.
+Enable messages and reset reminders in **Menu Bar**, then check **General → System alerts** and **System Settings → Notifications → CodexBuddy**. Focus, sleep or quitting the app can affect delivery.
 
-### How do I change the interface language?
+### Are Intel Macs supported? How do I change the language?
 
-English and Simplified Chinese follow your macOS preferred language. You can also set an app-specific language in System Settings; relaunch the app to apply it.
+The DMG requires Apple Silicon (arm64) and macOS 13 or later. The interface follows your preferred system language. You can also select English or Simplified Chinese for CodexBuddy in System Settings and relaunch the app.
 
-## Feedback
+<details>
+<summary>First-install defaults</summary>
 
-Report a problem or suggest a feature in [GitHub Issues](https://github.com/duoduocats/codex-buddy/issues). For security concerns, see [Security reporting](SECURITY.md).
+| Setting | Default |
+| --- | --- |
+| Menu bar | DuoDuoCat with reset countdown |
+| Daily token usage | On, last 14 days |
+| Quota and usage share buttons | Both on, direct copy off |
+| Messages | Reset reminders and activity messages on |
+| Reset details, system alerts and launch at login | Off |
+| Receive Beta updates | Off |
 
-## License
+</details>
 
-[GPL-3.0-only](LICENSE).
+## Privacy, build and feedback
+
+Usage images are generated on your Mac. CodexBuddy does not read chats or project code or send login information to community pet sources. Remove account details from screenshots before filing an issue.
+
+[Privacy](docs/PRIVACY.md) · [Build the DMG](docs/install/README.md) · [Beta guide](docs/BETA.md) · [Report an issue](https://github.com/duoduocats/codex-buddy/issues) · [Security](SECURITY.md) · [GPL-3.0-only](LICENSE)
