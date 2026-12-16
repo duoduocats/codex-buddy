@@ -21,7 +21,7 @@ if [[ ! -x "$ICON_COMPILER" ]]; then
 fi
 mkdir -p "$BUILD/icon-assets"
 "$ICON_COMPILER" "$ROOT/Resources/AppIcon.icon" --compile "$BUILD/icon-assets" \
-  --platform macosx --minimum-deployment-target 13.0 --app-icon AppIcon \
+  --platform macosx --minimum-deployment-target 13.0 --app-icon AppIcon --optimization space \
   --output-partial-info-plist "$BUILD/icon-info.plist" --output-format human-readable-text
 cp "$BUILD/icon-assets/Assets.car" "$APP/Contents/Resources/Assets.car"
 swiftc -module-cache-path "$BUILD/module-cache" -swift-version 5 -Osize -whole-module-optimization \
