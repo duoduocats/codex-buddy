@@ -981,6 +981,24 @@
         "en": "Tibo confirmed that the quota reset announced for December 11 by 8 p.m. Pacific was complete. Check the usage page for your account’s allowance."
       },
       "sourceURL": "https://x.com/thsottiaux/status/2131602423676641488"
+    },
+    {
+      "id": "tibo-quota-reset-2026-12-19",
+      "revision": 1,
+      "type": "message",
+      "status": "completed",
+      "publishedAt": "2026-12-19T22:21:00Z",
+      "expiresAt": "2026-12-20T22:21:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "Codex 额度重置已完成",
+        "en": "Codex quota reset complete"
+      },
+      "body": {
+        "zh": "Tibo 确认此前预告的额度重置已完成，额度已恢复至 100%。可在用量页面查看当前额度。",
+        "en": "Tibo confirmed that the announced quota reset is complete and usage limits are back to 100%. Check the usage page for your current allowance."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2134413765903069224"
     }
   ]
 }
