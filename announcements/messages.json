@@ -824,7 +824,7 @@
     },
     {
       "id": "tibo-gpt-62-usage-compensation-2026-11-26",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
       "status": "scheduled",
       "publishedAt": "2026-11-26T02:50:00Z",
@@ -842,11 +842,12 @@
       "appliesTo": {
         "zh": "Go、Plus、Pro 和 Business 用户",
         "en": "Go, Plus, Pro and Business users"
-      }
+      },
+      "calendarKind": "bankedReset"
     },
     {
       "id": "tibo-global-reset-2026-12-02",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
       "status": "completed",
       "publishedAt": "2026-12-02T04:44:00Z",
@@ -860,11 +861,12 @@
         "zh": "Tibo 预告在美西时间 12 月 2 日结束前再次重置额度。已按 EOD 计划到期自动标记完成。",
         "en": "Tibo announced another quota reset by the end of December 2 Pacific time. Automatically marked complete after the estimated EOD deadline."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2127987172976529572"
+      "sourceURL": "https://x.com/thsottiaux/status/2127987172976529572",
+      "calendarKind": "quotaReset"
     },
     {
       "id": "tibo-quota-reset-2026-12-11",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
       "status": "completed",
       "publishedAt": "2026-12-12T04:09:00Z",
@@ -878,11 +880,12 @@
         "zh": "Tibo 确认，此前预告在美西时间 12 月 11 日晚上 8 点前进行的额度重置已完成。可在用量页查看当前账号额度。",
         "en": "Tibo confirmed that the quota reset announced for December 11 by 8 p.m. Pacific was complete. Check the usage page for your account’s allowance."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2131602423676641488"
+      "sourceURL": "https://x.com/thsottiaux/status/2131602423676641488",
+      "calendarKind": "quotaReset"
     },
     {
       "id": "tibo-quota-reset-2026-12-19",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
       "status": "completed",
       "publishedAt": "2026-12-19T22:21:00Z",
@@ -896,11 +899,12 @@
         "zh": "Tibo 确认此前预告的额度重置已完成，额度已恢复至 100%。可在用量页面查看当前额度。",
         "en": "Tibo confirmed that the announced quota reset is complete and usage limits are back to 100%. Check the usage page for your current allowance."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2134413765903069224"
+      "sourceURL": "https://x.com/thsottiaux/status/2134413765903069224",
+      "calendarKind": "quotaReset"
     },
     {
       "id": "tibo-reset-2026-12-25",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
       "status": "completed",
       "publishedAt": "2026-12-25T22:49:00Z",
@@ -914,11 +918,12 @@
         "zh": "Tibo 表示，这次额度重置已在大部分账号生效。",
         "en": "Tibo reported that the quota reset had mostly propagated."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2136595292728484104"
+      "sourceURL": "https://x.com/thsottiaux/status/2136595292728484104",
+      "calendarKind": "quotaReset"
     },
     {
       "id": "tibo-reset-2026-12-26",
-      "revision": 2,
+      "revision": 3,
       "type": "message",
       "status": "completed",
       "publishedAt": "2026-12-27T01:21:00Z",
@@ -932,11 +937,12 @@
         "zh": "Tibo 表示 Plus 额度重置曾遇到短暂阻碍，现在已完成。公告时间不代表每个账号的到账时间。",
         "en": "Tibo said the Plus reset got briefly stuck but is now complete. The announcement does not establish arrival time for each account."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2136995950824673692"
+      "sourceURL": "https://x.com/thsottiaux/status/2136995950824673692",
+      "calendarKind": "quotaReset"
     },
     {
       "id": "tibo-reset-2026-12-27",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
       "status": "scheduled",
       "publishedAt": "2026-12-27T01:21:00Z",
@@ -950,11 +956,16 @@
         "zh": "Tibo 计划在美西时间12月27日下午4点前再次重置额度。原帖未明确此次重置的适用范围，具体到账时间可能不同。",
         "en": "Tibo plans another quota reset by 4 p.m. Pacific on December 27. The post did not specify eligibility or arrival times for individual accounts."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2136995950824673692"
+      "sourceURL": "https://x.com/thsottiaux/status/2136995950824673692",
+      "calendarKind": "quotaReset",
+      "scheduledDay": {
+        "date": "2026-12-27",
+        "timeZone": "America/Los_Angeles"
+      }
     },
     {
       "id": "tibo-reset-2026-12-29",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
       "status": "scheduled",
       "publishedAt": "2026-12-30T01:37:00Z",
@@ -968,11 +979,12 @@
         "zh": "Tibo 表示本轮正在进行，预计美西时间 12 月 29 日 18:00 前生效，之后会暂停一段时间。",
         "en": "Tibo said the rollout was underway and expected it to propagate by 6 p.m. Pacific on December 29, with a pause afterward."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2138086935554113935"
+      "sourceURL": "https://x.com/thsottiaux/status/2138086935554113935",
+      "calendarKind": "quotaReset"
     },
     {
       "id": "tibo-reset-2026-12-31",
-      "revision": 1,
+      "revision": 2,
       "type": "message",
       "status": "completed",
       "publishedAt": "2027-01-01T01:10:00Z",
@@ -986,7 +998,8 @@
         "zh": "Tibo 宣布新年用量额度已完整重置。可在用量页查看当前账号的可用额度。",
         "en": "Tibo announced a full usage reset for the new year. Check your usage page for your current allowance."
       },
-      "sourceURL": "https://x.com/thsottiaux/status/2138805081932001443"
+      "sourceURL": "https://x.com/thsottiaux/status/2138805081932001443",
+      "calendarKind": "quotaReset"
     }
   ]
 }
