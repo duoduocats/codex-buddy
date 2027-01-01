@@ -2,108 +2,6 @@
   "schemaVersion": 1,
   "events": [
     {
-      "id": "tibo-reset-2026-07-09-work-launch-reset",
-      "revision": 1,
-      "type": "message",
-      "status": "completed",
-      "publishedAt": "2026-07-09T21:24:00Z",
-      "expiresAt": "2026-07-10T21:24:00Z",
-      "timestampBasis": "source",
-      "title": {
-        "zh": "ChatGPT Work 上线全量重置已启动",
-        "en": "ChatGPT Work launch reset initiated"
-      },
-      "body": {
-        "zh": "Tibo 宣布已启动 ChatGPT Work 和 Codex 的全量用量重置，预计在接下来一小时内推送。",
-        "en": "Tibo said the full ChatGPT Work and Codex quota reset had been triggered and was expected to propagate over the next hour."
-      },
-      "sourceURL": "https://x.com/thsottiaux/status/2075330198887940337"
-    },
-    {
-      "id": "tibo-reset-2026-07-10-launch-reset-1",
-      "revision": 1,
-      "type": "message",
-      "status": "completed",
-      "publishedAt": "2026-07-10T17:59:00Z",
-      "expiresAt": "2026-07-11T17:59:00Z",
-      "timestampBasis": "source",
-      "title": {
-        "zh": "上线后第一次额度重置已完成",
-        "en": "First post-launch quota reset complete"
-      },
-      "body": {
-        "zh": "Tibo 宣布已重置 Codex 和 ChatGPT Work 的用量额度，并预告当天稍后还有第二次。",
-        "en": "Tibo announced that Codex and ChatGPT Work usage limits had been reset, with a second reset to follow later that day."
-      },
-      "sourceURL": "https://x.com/thsottiaux/status/2075641131002700120"
-    },
-    {
-      "id": "tibo-reset-2026-07-10-launch-reset-2",
-      "revision": 1,
-      "type": "message",
-      "status": "scheduled",
-      "publishedAt": "2026-07-11T05:54:00Z",
-      "expiresAt": "2026-07-12T05:54:00Z",
-      "timestampBasis": "source",
-      "title": {
-        "zh": "上线后第二次额度重置",
-        "en": "Second post-launch quota reset"
-      },
-      "body": {
-        "zh": "Tibo 宣布当天第二次重置适用于所有 ChatGPT Work 和 Codex 用户，预计在 30 分钟内推送。",
-        "en": "Tibo announced the second reset of the day for all ChatGPT Work and Codex users, expected to roll out within 30 minutes."
-      },
-      "sourceURL": "https://x.com/thsottiaux/status/2075820987833274448",
-      "appliesTo": {
-        "zh": "所有 ChatGPT Work 和 Codex 用户",
-        "en": "All ChatGPT Work and Codex users"
-      }
-    },
-    {
-      "id": "tibo-reset-2026-07-12-banked-compensation",
-      "revision": 1,
-      "type": "message",
-      "status": "completed",
-      "publishedAt": "2026-07-12T21:28:00Z",
-      "expiresAt": "2026-07-13T21:28:00Z",
-      "timestampBasis": "source",
-      "title": {
-        "zh": "重置失败补发预存重置券",
-        "en": "Banked resets reissued after redemption failures"
-      },
-      "body": {
-        "zh": "Tibo 确认向受影响两小时内点过重置按钮的约 50 万名 Codex 和 ChatGPT Work 用户补发一次预存重置。",
-        "en": "Tibo confirmed a replacement banked reset for about 500,000 Codex and ChatGPT Work users who had clicked reset during the affected two-hour window."
-      },
-      "sourceURL": "https://x.com/thsottiaux/status/2076418567143408112",
-      "appliesTo": {
-        "zh": "受影响时间内点过重置的用户",
-        "en": "Users who clicked reset in the affected window"
-      }
-    },
-    {
-      "id": "tibo-reset-2026-07-13-7m-banked",
-      "revision": 1,
-      "type": "message",
-      "status": "completed",
-      "publishedAt": "2026-07-13T18:29:00Z",
-      "expiresAt": "2026-07-14T18:29:00Z",
-      "timestampBasis": "source",
-      "title": {
-        "zh": "700 万活跃用户预存重置券已发放",
-        "en": "7 million user milestone banked reset granted"
-      },
-      "body": {
-        "zh": "Tibo 宣布已给所有 Codex 和 ChatGPT Work 用户发放一次预存重置，可在桌面或网页兑换，补满周额度。",
-        "en": "Tibo announced a banked reset for all Codex and ChatGPT Work users. Redeeming it on desktop or web replenished weekly usage."
-      },
-      "sourceURL": "https://x.com/thsottiaux/status/2076735790567338203",
-      "appliesTo": {
-        "zh": "所有 Codex 和 ChatGPT Work 用户",
-        "en": "All Codex and ChatGPT Work users"
-      }
-    },
-    {
       "id": "tibo-reset-2026-07-14-8m-reset",
       "revision": 1,
       "type": "message",
@@ -999,6 +897,96 @@
         "en": "Tibo confirmed that the announced quota reset is complete and usage limits are back to 100%. Check the usage page for your current allowance."
       },
       "sourceURL": "https://x.com/thsottiaux/status/2134413765903069224"
+    },
+    {
+      "id": "tibo-reset-2026-12-25",
+      "revision": 1,
+      "type": "message",
+      "status": "completed",
+      "publishedAt": "2026-12-25T22:49:00Z",
+      "expiresAt": "2026-12-26T22:49:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "节日额度重置进展",
+        "en": "Holiday quota reset update"
+      },
+      "body": {
+        "zh": "Tibo 表示，这次额度重置已在大部分账号生效。",
+        "en": "Tibo reported that the quota reset had mostly propagated."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2136595292728484104"
+    },
+    {
+      "id": "tibo-reset-2026-12-26",
+      "revision": 2,
+      "type": "message",
+      "status": "completed",
+      "publishedAt": "2026-12-27T01:21:00Z",
+      "expiresAt": "2026-12-28T01:21:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "Plus 额度重置已完成",
+        "en": "Plus quota reset complete"
+      },
+      "body": {
+        "zh": "Tibo 表示 Plus 额度重置曾遇到短暂阻碍，现在已完成。公告时间不代表每个账号的到账时间。",
+        "en": "Tibo said the Plus reset got briefly stuck but is now complete. The announcement does not establish arrival time for each account."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2136995950824673692"
+    },
+    {
+      "id": "tibo-reset-2026-12-27",
+      "revision": 1,
+      "type": "message",
+      "status": "scheduled",
+      "publishedAt": "2026-12-27T01:21:00Z",
+      "expiresAt": "2026-12-29T00:00:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "计划再次重置额度",
+        "en": "Another quota reset planned"
+      },
+      "body": {
+        "zh": "Tibo 计划在美西时间12月27日下午4点前再次重置额度。原帖未明确此次重置的适用范围，具体到账时间可能不同。",
+        "en": "Tibo plans another quota reset by 4 p.m. Pacific on December 27. The post did not specify eligibility or arrival times for individual accounts."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2136995950824673692"
+    },
+    {
+      "id": "tibo-reset-2026-12-29",
+      "revision": 1,
+      "type": "message",
+      "status": "scheduled",
+      "publishedAt": "2026-12-30T01:37:00Z",
+      "expiresAt": "2026-12-31T01:37:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "节日额度重置进展",
+        "en": "Holiday quota reset progress"
+      },
+      "body": {
+        "zh": "Tibo 表示本轮正在进行，预计美西时间 12 月 29 日 18:00 前生效，之后会暂停一段时间。",
+        "en": "Tibo said the rollout was underway and expected it to propagate by 6 p.m. Pacific on December 29, with a pause afterward."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2138086935554113935"
+    },
+    {
+      "id": "tibo-reset-2026-12-31",
+      "revision": 1,
+      "type": "message",
+      "status": "completed",
+      "publishedAt": "2027-01-01T01:10:00Z",
+      "expiresAt": "2027-01-02T01:10:00Z",
+      "timestampBasis": "source",
+      "title": {
+        "zh": "新年用量额度已重置",
+        "en": "New Year usage reset"
+      },
+      "body": {
+        "zh": "Tibo 宣布新年用量额度已完整重置。可在用量页查看当前账号的可用额度。",
+        "en": "Tibo announced a full usage reset for the new year. Check your usage page for your current allowance."
+      },
+      "sourceURL": "https://x.com/thsottiaux/status/2138805081932001443"
     }
   ]
 }
